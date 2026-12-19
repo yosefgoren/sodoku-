@@ -51,6 +51,23 @@ Generation is deterministic: QQWing runs with its `Math.random` replaced by a PR
 
 QQWing (GPL-2.0) is used only as an offline tool via a git submodule. It is not part of the app.
 
+## The app
+
+Static files only, no build step and no backend: `index.html`, `src/` (plain JS modules and CSS), `sw.js`, `manifest.webmanifest`, `icons/`, and the `puzzles/` data.
+
+- **Progress** is saved in `localStorage`, one key per puzzle id. Each save includes the puzzle string, so progress is never loaded onto a different board.
+- **Mistakes** are flagged instantly against the stored solution. Correct digits lock in place and clear matching pencil notes in their row, column and box.
+- **Offline**: the service worker caches the app and all puzzles, so it works with no connection once visited, and can be installed to the home screen. Bump `VERSION` in `sw.js` when adding or renaming files.
+- **Keyboard** (desktop): 1–9 to place, Backspace/0 to erase, arrows to move, N for notes.
+
+Run locally with any static server, e.g. `python3 -m http.server`.
+
 ## Deployment
 
-Cloudflare, building from this repo.
+Cloudflare, connected to this repo:
+
+- **Build command:** none
+- **Output directory:** `/` (the repo root)
+- **Project name:** pick something without a trailing hyphen, e.g. `sodoku`
+
+`_headers` makes sure `sw.js` and the page are revalidated so updates reach players.
