@@ -1,0 +1,45 @@
+{
+  "formatVersion": 1,
+  "levels": {
+    "simple": {
+      "file": "simple.json",
+      "count": 100,
+      "sha256": "54383eae6095d8a2e274e132df6ed09c58ad5b5e2310735039fa12678fbe8ef2"
+    },
+    "easy": {
+      "file": "easy.json",
+      "count": 100,
+      "sha256": "ccd0ce8ba9ea34220cf1272a22fb96a3de14fa90174172cc8fed8b87c6bca7e3"
+    },
+    "intermediate": {
+      "file": "intermediate.json",
+      "count": 100,
+      "sha256": "14c3610342224982781c3291bd152abfca89bf98a9fab6322dd0af9509010ef4"
+    },
+    "expert": {
+      "file": "expert.json",
+      "count": 100,
+      "sha256": "6b424fb1bf5f47c3a031e92ea8d0e5e2cddbb9011c79f8456c0ac1e616b7b2be"
+    }
+  },
+  "batches": [
+    {
+      "batch": 1,
+      "seed": "batch-1",
+      "countPerLevel": 100,
+      "symmetry": "rotate180",
+      "generator": {
+        "name": "qqwing",
+        "version": "1.3.4",
+        "commit": "6048c90d84dded879e8e388c4da3da7acf0b5780"
+      },
+      "added": {
+        "simple": 100,
+        "easy": 100,
+        "intermediate": 100,
+        "expert": 100
+      },
+      "date": "2026-12-19"
+    }
+  ]
+}

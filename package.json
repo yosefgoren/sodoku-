@@ -1,0 +1,13 @@
+{
+  "name": "sodoku",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "puzzles:generate": "node generator/generate.mjs",
+    "puzzles:verify": "node generator/verify.mjs",
+    "puzzles:reproduce": "node generator/generate.mjs --reproduce"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

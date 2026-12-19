@@ -1,0 +1,3 @@
+[submodule "tools/qqwing"]
+	path = tools/qqwing
+	url = https://github.com/stephenostermiller/qqwing

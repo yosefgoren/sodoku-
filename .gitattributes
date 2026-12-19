@@ -1,0 +1,2 @@
+# Puzzle files are hashed in the manifest; keep their bytes exactly as written.
+puzzles/** -text
