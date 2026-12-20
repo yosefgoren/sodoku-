@@ -1,0 +1,16 @@
+# Files that are not served as static assets.
+.git
+.github
+.gitignore
+.gitmodules
+.gitattributes
+wrangler.jsonc
+worker.js
+server
+dev
+test
+tools
+generator
+package.json
+README.md
+node_modules

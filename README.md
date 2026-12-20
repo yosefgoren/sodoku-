@@ -93,21 +93,16 @@ The app keeps the last config it fetched, so ads keep working offline. Rules are
 
 ### Cloudflare setup for ads
 
-1. **KV namespace:** create one (e.g. `sodoku-ads`) and bind it to the project as `ADS_KV`.
-2. **R2 bucket:** create one (e.g. `sodoku-ads-media`) and bind it as `ADS_MEDIA`.
-3. **Admin login**, either:
-   - **Cloudflare Access (recommended):** in Zero Trust, add a self-hosted application covering `<your-domain>/admin` and `<your-domain>/api/admin`, with a policy allowing your email. Then set the variables `ACCESS_TEAM_DOMAIN` (e.g. `myteam.cloudflareaccess.com`) and `ACCESS_AUD` (the application's Audience tag). The server checks the Access token on every admin request.
-   - **Shared token:** set a secret `ADMIN_TOKEN` and enter it on the admin page.
-4. Redeploy so the bindings take effect.
+The site is a Cloudflare **Worker with static assets** (`wrangler.jsonc`, entry `worker.js`). Bindings:
 
-On **Cloudflare Pages**, `functions/` is picked up automatically. If the site is a **Worker with static assets** instead, add a `wrangler.jsonc` with `"main": "worker.js"`, `"assets": { "directory": ".", "binding": "ASSETS" }`, and the KV and R2 bindings.
+- `ADS_KV`: KV namespace `sodoku-ads` (configured in `wrangler.jsonc`).
+- `ADS_MEDIA`: R2 bucket for uploaded images. R2 has to be enabled in the dashboard first; then add an `r2_buckets` entry to `wrangler.jsonc`.
+- **Admin login**, either:
+  - **Cloudflare Access (recommended):** a self-hosted Access application covering `/admin` and `/api/admin` with a policy allowing your email, plus the variables `ACCESS_TEAM_DOMAIN` (e.g. `myteam.cloudflareaccess.com`) and `ACCESS_AUD` (the application's Audience tag) set on the Worker. The server checks the Access token on every admin request.
+  - **Shared token:** a Worker secret `ADMIN_TOKEN`, entered on the admin page.
+
+`keep_vars` is on, so variables set in the dashboard survive deploys. Secrets always do.
 
 ## Deployment
 
-Cloudflare, connected to this repo:
-
-- **Build command:** none
-- **Output directory:** `/` (the repo root)
-- **Project name:** pick something without a trailing hyphen, e.g. `sodoku`
-
-`_headers` makes sure `sw.js` and the page are revalidated so updates reach players.
+Cloudflare Workers Builds deploys every push to `main` with `npx wrangler deploy`. `.assetsignore` keeps tooling and server code out of the static files. `_headers` makes sure `sw.js` and the page are revalidated so updates reach players.
