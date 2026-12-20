@@ -5,7 +5,9 @@
   "scripts": {
     "puzzles:generate": "node generator/generate.mjs",
     "puzzles:verify": "node generator/verify.mjs",
-    "puzzles:reproduce": "node generator/generate.mjs --reproduce"
+    "puzzles:reproduce": "node generator/generate.mjs --reproduce",
+    "test": "node --test test/*.test.mjs",
+    "dev": "node dev/server.mjs"
   },
   "engines": {
     "node": ">=20"

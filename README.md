@@ -62,6 +62,46 @@ Static files only, no build step and no backend: `index.html`, `src/` (plain JS 
 
 Run locally with any static server, e.g. `python3 -m http.server`.
 
+## Fake ads
+
+Ads are ordinary HTML pages in `ads/<type>/`, shown full screen in an iframe with an "Ad" label and a skip countdown. **Which** ad shows **when** is set on the admin page (`/admin/`) and stored on Cloudflare, so it changes without touching code.
+
+**Rules.** The config is an ordered list of rules. At each ad point the app checks them top to bottom and shows the ad of the first rule whose criteria all match. Every criterion left empty means *any*:
+
+| Criterion | Notes |
+|---|---|
+| Ad point | App opened, Level entered, Puzzle solved, After moves |
+| From / Until | Player's local time |
+| Chance | 0–1, rolled last; a failed roll falls through to the next rule |
+| Cooldown | Minimum minutes between showings of this rule, tracked per device |
+| Difficulty, Levels | Only at points with a level; levels are puzzle numbers like `1-10, 15` |
+| Every N moves | Only at the "After moves" point |
+
+There is also a global minimum gap between any two ads. The admin page has a "Try it" panel that shows which rule would fire for a given situation.
+
+**Ad types** are listed in `src/ad-registry.js` with their settings. The admin page builds each form from that list. To add a type: create `ads/<type>/index.html` (use `ads/ad-kit.js` for settings, `closeAd()` and per-ad storage) and add an entry to `AD_TYPES`. Current types: `pet-crush` and `cinnabon-clicker` (stubs), `image-popup` (image uploaded from the admin page, caption, optional link).
+
+**Server** (`server/handler.js`, the only server code):
+
+- `GET /api/ads/config`: public, the current rules
+- `/api/admin/*`: save rules, upload, list and delete images (admin only)
+- `GET /media/<key>`: uploaded images
+
+The app keeps the last config it fetched, so ads keep working offline. Rules are checked on the device; the server only stores them.
+
+**Local development:** `npm run dev` serves the site and the API on http://localhost:8788 with in-memory storage. The admin token is `dev`. `npm test` runs the unit tests.
+
+### Cloudflare setup for ads
+
+1. **KV namespace:** create one (e.g. `sodoku-ads`) and bind it to the project as `ADS_KV`.
+2. **R2 bucket:** create one (e.g. `sodoku-ads-media`) and bind it as `ADS_MEDIA`.
+3. **Admin login**, either:
+   - **Cloudflare Access (recommended):** in Zero Trust, add a self-hosted application covering `<your-domain>/admin` and `<your-domain>/api/admin`, with a policy allowing your email. Then set the variables `ACCESS_TEAM_DOMAIN` (e.g. `myteam.cloudflareaccess.com`) and `ACCESS_AUD` (the application's Audience tag). The server checks the Access token on every admin request.
+   - **Shared token:** set a secret `ADMIN_TOKEN` and enter it on the admin page.
+4. Redeploy so the bindings take effect.
+
+On **Cloudflare Pages**, `functions/` is picked up automatically. If the site is a **Worker with static assets** instead, add a `wrangler.jsonc` with `"main": "worker.js"`, `"assets": { "directory": ".", "binding": "ASSETS" }`, and the KV and R2 bindings.
+
 ## Deployment
 
 Cloudflare, connected to this repo:

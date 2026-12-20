@@ -1,4 +1,4 @@
-name: Verify puzzles
+name: Checks
 
 on:
   push:
@@ -27,3 +27,4 @@ jobs:
             echo "ref=HEAD" >> "$GITHUB_OUTPUT"
           fi
       - run: node generator/verify.mjs --base "${{ steps.base.outputs.ref }}"
+      - run: node --test test/*.test.mjs

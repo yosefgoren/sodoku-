@@ -3,6 +3,7 @@ import {
   loadSettings, saveSettings, loadGame, saveGame, deleteGame, allGames, lastGameId,
   resetAll, requestPersistence, DIGIT_COLORS,
 } from "./store.js";
+import { initAds, triggerAd, adShowing } from "./ads.js";
 
 const app = document.getElementById("app");
 let settings = loadSettings();
@@ -230,6 +231,9 @@ async function gameView(id) {
   let touched = !!saved;
   let notesMode = false;
   let selected = game.solved ? -1 : firstOpenCell();
+  let moveCount = 0;
+  let alive = true;
+  const adCtx = { level: level.name, number: index + 1, id };
 
   function firstOpenCell() {
     for (let i = 0; i < 81; i++) if (!game.isLocked(i)) return i;
@@ -360,7 +364,10 @@ async function gameView(id) {
       render();
       for (let i = 0; i < 81; i++) animate(i, "win", dist(i, origin) * 70);
       navigator.vibrate?.([30, 50, 30, 50, 80]);
-      setTimeout(showWin, 1100);
+      setTimeout(async () => {
+        await triggerAd("puzzle-solved", adCtx);
+        if (alive) showWin();
+      }, 1100);
     } else {
       animate(selected, "pop");
       for (const unit of r.completedUnits) {
@@ -374,6 +381,10 @@ async function gameView(id) {
       }
     }
     save();
+    if (!r.solved) {
+      moveCount++;
+      triggerAd("moves", { ...adCtx, moves: moveCount });
+    }
   }
 
   function erase() {
@@ -407,7 +418,7 @@ async function gameView(id) {
 
   function onKey(e) {
     if (e.metaKey || e.ctrlKey || e.altKey) return;
-    if (document.querySelector(".overlay")) return;
+    if (document.querySelector(".overlay, .ad-overlay")) return;
     const k = e.key;
     if (/^[1-9]$/.test(k)) { input(Number(k)); e.preventDefault(); }
     else if (k === "Backspace" || k === "Delete" || k === "0") { erase(); e.preventDefault(); }
@@ -429,7 +440,7 @@ async function gameView(id) {
   let lastTick = performance.now();
   function tick() {
     const now = performance.now();
-    if (!game.solved && !document.hidden) game.elapsedMs += now - lastTick;
+    if (!game.solved && !document.hidden && !adShowing()) game.elapsedMs += now - lastTick;
     lastTick = now;
     timerEl.textContent = formatTime(game.elapsedMs);
   }
@@ -473,7 +484,9 @@ async function gameView(id) {
   }
 
   render();
+  triggerAd("enter-level", adCtx);
   cleanup = () => {
+    alive = false;
     tick();
     save();
     clearInterval(interval);
@@ -487,7 +500,9 @@ async function gameView(id) {
 // ---------- Start ----------
 applySettings();
 requestPersistence();
+initAds();
 route();
+triggerAd("app-open");
 
 if ("serviceWorker" in navigator && location.protocol !== "file:") {
   window.addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));
