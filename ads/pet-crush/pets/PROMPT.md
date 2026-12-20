@@ -10,6 +10,8 @@ tile (256×256 WebP, transparent, cropped with ~3% margin) next to this file.
 | Cat | `cat.webp` | `source/cat.png` |
 | Person 1 (curls, beanie, glasses) | `person1.webp` | `source/person1.png` |
 | Person 2 ("Stonks" parody) | `person2.webp` | `source/person2-stonks.png` |
+| Mushroom | `mushroom.webp` | `source/mushroom.png` |
+| Cinnabon | `cinnabon.webp` | `source/cinnabon.png` |
 
 ## Prompt
 
@@ -75,3 +77,11 @@ Special one: same sticker format, but a parody of the "Stonks" meme. The word "S
 - Behind his shoulder, a bold bright stock-chart arrow zig-zags up and to the right, glowing orange-red, with a hint of a blue grid, all inside the sticker silhouette. No text.
 - Short dark brown curly hair, short trimmed dark beard and mustache, thick dark eyebrows (one slightly raised), light olive skin.
 - One eye squinted more than the other (skeptical, knowing look), closed-lip confident half-smile, slim face with defined cheekbones.
+
+### Mushroom (no photo)
+
+Make a sticker of a single cute mushroom: classic toadstool with a round, glossy bright red cap with clean white spots and a short chubby cream-white stem. Viewed from slightly below the front, centered, slightly chibi and plump. Soft highlights on the cap, gentle shadow under the cap. No face, no text, no grass or ground.
+
+### Cinnabon (no photo)
+
+Make a sticker of a single Cinnabon-style cinnamon roll: big, fluffy, golden-brown, with a clearly visible spiral swirl of dark cinnamon and thick white cream-cheese icing melting over the top and dripping down the sides. Three-quarter top view so the spiral reads clearly, centered, slightly chibi and plump. Warm colors, glossy highlights on the icing. No face, no plate, no text, no brand logo.
