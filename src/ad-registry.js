@@ -29,8 +29,9 @@ export const AD_TYPES = {
     label: "Pet Crush",
     path: "ads/pet-crush/index.html",
     settings: [
-      { key: "headline", label: "Headline", type: "text", default: "Can you crush 100 pets?" },
-      { key: "pets", label: "Pets (emoji)", type: "text", default: "🐶🐱🐰🐹🦊🐼" },
+      { key: "headline", label: "Headline", type: "text", default: "Match 3. Become legend." },
+      { key: "goal", label: "Score to win", type: "number", min: 100, max: 100000, default: 1500 },
+      { key: "moves", label: "Moves", type: "number", min: 5, max: 200, default: 20 },
     ],
   },
   "cinnabon-clicker": {

@@ -79,7 +79,7 @@ Ads are ordinary HTML pages in `ads/<type>/`, shown full screen in an iframe wit
 
 There is also a global minimum gap between any two ads. The admin page has a "Try it" panel that shows which rule would fire for a given situation.
 
-**Ad types** are listed in `src/ad-registry.js` with their settings. The admin page builds each form from that list. To add a type: create `ads/<type>/index.html` (use `ads/ad-kit.js` for settings, `closeAd()` and per-ad storage) and add an entry to `AD_TYPES`. Current types: `pet-crush` and `cinnabon-clicker` (stubs), `image-popup` (image uploaded from the admin page, caption, optional link).
+**Ad types** are listed in `src/ad-registry.js` with their settings. The admin page builds each form from that list. To add a type: create `ads/<type>/index.html` (use `ads/ad-kit.js` for settings, `closeAd()` and per-ad storage) and add an entry to `AD_TYPES`. Current types: `pet-crush` (a 7×7 match-3 game with the characters in `ads/pet-crush/pets/`; goal score and move limit set per rule), `cinnabon-clicker` (stub), `image-popup` (image uploaded from the admin page, caption, optional link).
 
 **Server** (`server/handler.js`, the only server code):
 

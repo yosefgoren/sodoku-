@@ -2,41 +2,44 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
   <title>Pet Crush</title>
-  <link rel="stylesheet" href="../ad-kit.css">
-  <style>
-    body { background: linear-gradient(160deg, #ff7eb3, #8f6bff 60%, #4fc3f7); color: #fff; }
-    .logo { font-size: 44px; font-weight: 900; letter-spacing: -0.02em; text-shadow: 0 4px 0 #b3367a, 0 8px 16px rgb(0 0 0 / 0.25); margin: 0; transform: rotate(-4deg); }
-    .headline { font-size: 18px; font-weight: 700; margin: 10px 0 16px; }
-    .grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 5px; padding: 10px; background: rgb(255 255 255 / 0.25); border-radius: 16px; width: min(100%, 330px); margin-bottom: 20px; }
-    .grid span { aspect-ratio: 1; display: grid; place-items: center; font-size: 26px; background: rgb(255 255 255 / 0.5); border-radius: 10px; animation: drop 0.4s ease-out backwards; }
-    @keyframes drop { from { transform: translateY(-30px); opacity: 0; } }
-    .cta { background: #ffd43b; color: #7a2e00; }
-  </style>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="game.js"></script>
 </head>
 <body>
-  <h1 class="logo">PET CRUSH</h1>
-  <p class="headline" id="headline"></p>
-  <div class="grid" id="grid"></div>
-  <button class="cta" id="play">PLAY NOW</button>
-  <div class="soon" id="soon"></div>
-  <script type="module">
-    // Stub: the real match-3 game comes later.
-    import { settings } from "../ad-kit.js";
-    document.getElementById("headline").textContent = settings.headline || "";
-    const pets = [...new Intl.Segmenter().segment(settings.pets || "🐶🐱🐰")].map((s) => s.segment).filter((s) => s.trim());
-    const grid = document.getElementById("grid");
-    for (let i = 0; i < 36; i++) {
-      const el = document.createElement("span");
-      el.textContent = pets[Math.floor(Math.random() * pets.length)];
-      el.style.animationDelay = `${(i % 6) * 40 + Math.floor(i / 6) * 60}ms`;
-      grid.appendChild(el);
-    }
-    document.getElementById("play").onclick = (e) => {
-      e.currentTarget.classList.remove("wiggle"); void e.currentTarget.offsetWidth; e.currentTarget.classList.add("wiggle");
-      document.getElementById("soon").textContent = "The pets are still training. Coming soon! 🐾";
-    };
-  </script>
+  <div class="app">
+    <header>
+      <h1 class="logo"><span>PET</span> <span>CRUSH</span></h1>
+      <p class="headline" id="headline"></p>
+    </header>
+
+    <div class="hud">
+      <div class="stat"><span>Score</span><b id="score">0</b></div>
+      <div class="goal">
+        <div class="goal-bar"><span id="bar"></span></div>
+        <div class="goal-text" id="goal-text"></div>
+      </div>
+      <div class="stat"><span>Moves</span><b id="moves">0</b></div>
+    </div>
+
+    <div class="board-wrap">
+      <div class="board" id="board"></div>
+      <div class="floats" id="floats"></div>
+    </div>
+
+    <p class="best" id="best"></p>
+
+    <div class="end" id="end" hidden>
+      <div class="end-card">
+        <div class="end-emoji" id="end-emoji"></div>
+        <h2 id="end-title"></h2>
+        <p id="end-text"></p>
+        <button class="btn primary" id="again">Play again</button>
+        <button class="btn" id="close">Back to Sudoku</button>
+      </div>
+    </div>
+  </div>
 </body>
 </html>
