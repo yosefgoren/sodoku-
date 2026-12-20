@@ -7,6 +7,7 @@ tile (256×256 WebP, transparent, cropped with ~3% margin) next to this file.
 | Character | Tile | Source |
 |---|---|---|
 | Dog | `dog.webp` | `source/dog.png` |
+| Cat | `cat.webp` | `source/cat.png` |
 
 ## Prompt
 
@@ -38,3 +39,16 @@ Give me one finished image. Don't change the style between attempts. If you're u
 - Ears that are semi-folded: they lift at the base and then flop forward and outward.
 - Matte black nose, closed mouth, calm sweet expression.
 - Keep her head shape: broad skull, medium-length muzzle that narrows toward the nose.
+
+### Cat subject block
+
+Sent in the same chat, starting with: "Same style as the dog sticker, exactly: same 3D-cartoon emoji look, same chibi proportions, same thick white die-cut outline, transparent background, square, character filling ~85% of the canvas."
+
+- Brown-grey tabby with white: tabby fur on the top of the head, ears, cheeks and sides of the face, with dark tabby stripes and a classic "M" marking on the forehead.
+- A white blaze that starts narrow between the eyes, runs up the forehead, and widens down over the nose bridge into a fully white muzzle, chin and chest.
+- Big white chest/bib below the chin.
+- Soft pink nose.
+- Large round yellow-green / hazel eyes with a dark outline, calm and slightly curious gaze looking straight at the viewer.
+- Large upright pointed ears, pinkish inside, with light tufts.
+- Long white whiskers, closed mouth, content, slightly serious expression.
+- Keep the face shape: rounded cheeks and a short muzzle.
