@@ -8,6 +8,7 @@ tile (256×256 WebP, transparent, cropped with ~3% margin) next to this file.
 |---|---|---|
 | Dog | `dog.webp` | `source/dog.png` |
 | Cat | `cat.webp` | `source/cat.png` |
+| Person 1 (curls, beanie, glasses) | `person1.webp` | `source/person1.png` |
 
 ## Prompt
 
@@ -52,3 +53,14 @@ Sent in the same chat, starting with: "Same style as the dog sticker, exactly: s
 - Large upright pointed ears, pinkish inside, with light tufts.
 - Long white whiskers, closed mouth, content, slightly serious expression.
 - Keep the face shape: rounded cheeks and a short muzzle.
+
+### Person 1 subject block
+
+- Long, very curly hair: loose ringlets in warm light brown / caramel with golden highlights, falling past the shoulders on both sides of the face.
+- A blue-grey ribbed knit beanie worn slightly back on the head.
+- Large thin gold metal glasses with geometric (hexagon-shaped) frames.
+- Fair skin with rosy cheeks.
+- A big, happy open-mouth smile showing the top teeth; eyes slightly squinted from smiling, warm brown.
+- Soft rounded face shape, natural eyebrows.
+- Slight playful head tilt is fine, but keep the face toward the viewer.
+- Shoulders only: dark brown/black and tan rain jacket with a white fleece collar peeking out.
