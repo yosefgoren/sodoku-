@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Local dev server: static files plus the API, with in-memory stand-ins for
-// Cloudflare KV and R2. Data is lost when it stops.
+// Local dev server: static files plus the API, with an in-memory stand-in for
+// Cloudflare KV. Data is lost when it stops.
 //
 //   node dev/server.mjs [--port 8788] [--token dev]
 //
@@ -18,26 +18,28 @@ const opt = (name, def) => { const i = args.indexOf(`--${name}`); return i >= 0 
 const PORT = Number(opt("port", 8788));
 const TOKEN = opt("token", "dev");
 
+// In-memory stand-in for a Cloudflare KV namespace (values, metadata, list).
 const kvData = new Map();
 const kv = {
-  async get(k) { return kvData.has(k) ? kvData.get(k) : null; },
-  async put(k, v) { kvData.set(k, String(v)); },
+  async get(k) { const e = kvData.get(k); return e ? (typeof e.value === "string" ? e.value : new TextDecoder().decode(e.value)) : null; },
+  async getWithMetadata(k, opts = {}) {
+    const e = kvData.get(k);
+    if (!e) return { value: null, metadata: null };
+    const value = opts.type === "arrayBuffer" && typeof e.value !== "string" ? e.value.buffer.slice(0) : e.value;
+    return { value, metadata: e.metadata ?? null };
+  },
+  async put(k, v, opts = {}) {
+    const value = typeof v === "string" ? v : new Uint8Array(v instanceof ArrayBuffer ? v : v.buffer ?? v);
+    kvData.set(k, { value, metadata: opts.metadata });
+  },
+  async list({ prefix = "" } = {}) {
+    const keys = [...kvData].filter(([k]) => k.startsWith(prefix)).map(([name, e]) => ({ name, metadata: e.metadata }));
+    return { keys, list_complete: true };
+  },
+  async delete(k) { kvData.delete(k); },
 };
-const r2Data = new Map();
-const r2 = {
-  async get(k) {
-    const o = r2Data.get(k);
-    return o ? { body: o.body, httpMetadata: o.httpMetadata, size: o.body.byteLength } : null;
-  },
-  async put(k, body, opts = {}) {
-    r2Data.set(k, { body: new Uint8Array(body), httpMetadata: opts.httpMetadata || {}, uploaded: new Date().toISOString() });
-  },
-  async list() {
-    return { objects: [...r2Data].map(([key, o]) => ({ key, size: o.body.byteLength, uploaded: o.uploaded })) };
-  },
-  async delete(k) { r2Data.delete(k); },
-};
-const env = { ADS_KV: kv, ADS_MEDIA: r2, ADMIN_TOKEN: TOKEN };
+// Like production: KV only (images go into KV too), no R2.
+const env = { ADS_KV: kv, ADMIN_TOKEN: TOKEN };
 
 const MIME = {
   ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".mjs": "text/javascript",

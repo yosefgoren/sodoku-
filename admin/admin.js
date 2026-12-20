@@ -95,7 +95,7 @@ function renderLogin(message) {
 function render() {
   const warn = [];
   if (!who.kv) warn.push("The ADS_KV binding is missing, so saving won't work.");
-  if (!who.media) warn.push("The ADS_MEDIA binding is missing, so image uploads won't work.");
+  if (!who.media) warn.push("No image storage is bound, so image uploads won't work.");
 
   root.innerHTML = `
     <header class="topbar">

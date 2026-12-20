@@ -3,8 +3,9 @@
 // Cloudflare Pages Functions, as a Worker, and in the local dev server.
 //
 // Bindings and variables (set in the Cloudflare dashboard):
-//   ADS_KV               KV namespace holding the ad config
-//   ADS_MEDIA            R2 bucket holding uploaded images
+//   ADS_KV               KV namespace holding the ad config (and images, see below)
+//   ADS_MEDIA            optional R2 bucket for uploaded images; without it, images
+//                        are stored in ADS_KV too (free plan friendly)
 //   ACCESS_TEAM_DOMAIN   e.g. "myteam.cloudflareaccess.com"   } admin login via
 //   ACCESS_AUD           the Access application's AUD tag      } Cloudflare Access
 //   ADMIN_TOKEN          optional alternative: a shared secret the admin page asks for
@@ -62,6 +63,49 @@ async function readConfig(env) {
   return text ? JSON.parse(text) : { ...EMPTY_CONFIG };
 }
 
+// Image storage: R2 if bound, otherwise KV under a "media:" prefix.
+// KV values can be up to 25 MiB; uploads are capped well below that.
+function mediaStore(env) {
+  if (env.ADS_MEDIA) {
+    const r2 = env.ADS_MEDIA;
+    return {
+      async get(key) {
+        const o = await r2.get(key);
+        return o && { body: o.body, contentType: o.httpMetadata?.contentType };
+      },
+      put: (key, body, contentType) => r2.put(key, body, { httpMetadata: { contentType } }),
+      async list() {
+        const l = await r2.list({ limit: 1000 });
+        return l.objects.map((o) => ({ key: o.key, size: o.size, uploaded: o.uploaded }));
+      },
+      delete: (key) => r2.delete(key),
+    };
+  }
+  if (env.ADS_KV) {
+    const kv = env.ADS_KV, P = "media:";
+    return {
+      async get(key) {
+        const { value, metadata } = await kv.getWithMetadata(P + key, { type: "arrayBuffer", cacheTtl: 86400 });
+        return value && { body: value, contentType: metadata?.contentType };
+      },
+      put: (key, body, contentType) =>
+        kv.put(P + key, body, { metadata: { contentType, size: body.byteLength, uploaded: new Date().toISOString() } }),
+      async list() {
+        const out = [];
+        let cursor;
+        do {
+          const l = await kv.list({ prefix: P, cursor });
+          for (const k of l.keys) out.push({ key: k.name.slice(P.length), size: k.metadata?.size, uploaded: k.metadata?.uploaded });
+          cursor = l.list_complete ? null : l.cursor;
+        } while (cursor);
+        return out;
+      },
+      delete: (key) => kv.delete(P + key),
+    };
+  }
+  return null;
+}
+
 function randomKey(ext) {
   const bytes = crypto.getRandomValues(new Uint8Array(12));
   return [...bytes].map((b) => b.toString(16).padStart(2, "0")).join("") + "." + ext;
@@ -81,12 +125,13 @@ export async function handle(request, env = {}) {
 
     if (path.startsWith("/media/") && (method === "GET" || method === "HEAD")) {
       const key = path.slice("/media/".length);
-      if (!validKey(key) || !env.ADS_MEDIA) return new Response("Not found", { status: 404 });
-      const obj = await env.ADS_MEDIA.get(key);
+      const store = mediaStore(env);
+      if (!validKey(key) || !store) return new Response("Not found", { status: 404 });
+      const obj = await store.get(key);
       if (!obj) return new Response("Not found", { status: 404 });
       return new Response(method === "HEAD" ? null : obj.body, {
         headers: {
-          "Content-Type": obj.httpMetadata?.contentType || "application/octet-stream",
+          "Content-Type": obj.contentType || "application/octet-stream",
           // Keys are random and never reused, so images can be cached forever.
           "Cache-Control": "public, max-age=31536000, immutable",
         },
@@ -102,7 +147,7 @@ export async function handle(request, env = {}) {
       }
 
       if (path === "/api/admin/whoami" && method === "GET") {
-        return json({ ...who, kv: !!env.ADS_KV, media: !!env.ADS_MEDIA });
+        return json({ ...who, kv: !!env.ADS_KV, media: !!mediaStore(env) });
       }
 
       if (path === "/api/admin/config" && method === "PUT") {
@@ -118,17 +163,19 @@ export async function handle(request, env = {}) {
         return json(saved);
       }
 
+      const store = mediaStore(env);
+      const noStore = () => fail(503, "No image storage is bound on the server (ADS_KV or ADS_MEDIA).");
+
       if (path === "/api/admin/media" && method === "GET") {
-        if (!env.ADS_MEDIA) return fail(503, "The ADS_MEDIA binding is missing on the server.");
-        const list = await env.ADS_MEDIA.list({ limit: 1000 });
-        const items = list.objects
-          .map((o) => ({ key: o.key, url: `/media/${o.key}`, size: o.size, uploaded: o.uploaded }))
+        if (!store) return noStore();
+        const items = (await store.list())
+          .map((o) => ({ ...o, url: `/media/${o.key}` }))
           .sort((a, b) => String(b.uploaded).localeCompare(String(a.uploaded)));
         return json({ items });
       }
 
       if (path === "/api/admin/media" && method === "POST") {
-        if (!env.ADS_MEDIA) return fail(503, "The ADS_MEDIA binding is missing on the server.");
+        if (!store) return noStore();
         const type = (request.headers.get("Content-Type") || "").split(";")[0].trim();
         const ext = IMAGE_TYPES[type];
         if (!ext) return fail(415, "Only JPEG, PNG, WebP or GIF images can be uploaded.");
@@ -136,15 +183,15 @@ export async function handle(request, env = {}) {
         if (body.byteLength === 0) return fail(400, "Empty upload.");
         if (body.byteLength > MAX_IMAGE_BYTES) return fail(413, "Image is larger than 8 MB.");
         const key = randomKey(ext);
-        await env.ADS_MEDIA.put(key, body, { httpMetadata: { contentType: type } });
+        await store.put(key, body, type);
         return json({ key, url: `/media/${key}`, size: body.byteLength }, 201);
       }
 
       if (path.startsWith("/api/admin/media/") && method === "DELETE") {
-        if (!env.ADS_MEDIA) return fail(503, "The ADS_MEDIA binding is missing on the server.");
+        if (!store) return noStore();
         const key = path.slice("/api/admin/media/".length);
         if (!validKey(key)) return fail(400, "Bad image key.");
-        await env.ADS_MEDIA.delete(key);
+        await store.delete(key);
         return json({ deleted: key });
       }
     }

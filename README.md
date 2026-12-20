@@ -85,21 +85,23 @@ There is also a global minimum gap between any two ads. The admin page has a "Tr
 
 - `GET /api/ads/config`: public, the current rules
 - `/api/admin/*`: save rules, upload, list and delete images (admin only)
+
+Storage: rules and images both live in Workers KV (free plan: 1 GB, 1,000 writes and 100,000 reads a day, far more than this needs).
 - `GET /media/<key>`: uploaded images
 
 The app keeps the last config it fetched, so ads keep working offline. Rules are checked on the device; the server only stores them.
 
-**Local development:** `npm run dev` serves the site and the API on http://localhost:8788 with in-memory storage. The admin token is `dev`. `npm test` runs the unit tests.
+**Local development:** `npm run dev` serves the site and the API on http://localhost:8788 with in-memory KV. The admin token is `dev`. `npm test` runs the unit tests.
 
 ### Cloudflare setup for ads
 
 The site is a Cloudflare **Worker with static assets** (`wrangler.jsonc`, entry `worker.js`). Bindings:
 
 - `ADS_KV`: KV namespace `sodoku-ads` (configured in `wrangler.jsonc`).
-- `ADS_MEDIA`: R2 bucket for uploaded images. R2 has to be enabled in the dashboard first; then add an `r2_buckets` entry to `wrangler.jsonc`.
+- Uploaded images are stored in the same KV namespace (keys `media:*`), so everything fits the free plan with no payment method. An R2 bucket bound as `ADS_MEDIA` would be used instead if one is ever added.
 - **Admin login**, either:
   - **Cloudflare Access (recommended):** a self-hosted Access application covering `/admin` and `/api/admin` with a policy allowing your email, plus the variables `ACCESS_TEAM_DOMAIN` (e.g. `myteam.cloudflareaccess.com`) and `ACCESS_AUD` (the application's Audience tag) set on the Worker. The server checks the Access token on every admin request.
-  - **Shared token:** a Worker secret `ADMIN_TOKEN`, entered on the admin page.
+  - **Shared token (free, no setup beyond this):** a Worker secret `ADMIN_TOKEN`, entered on the admin page.
 
 `keep_vars` is on, so variables set in the dashboard survive deploys. Secrets always do.
 
