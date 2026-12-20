@@ -9,6 +9,7 @@ tile (256×256 WebP, transparent, cropped with ~3% margin) next to this file.
 | Dog | `dog.webp` | `source/dog.png` |
 | Cat | `cat.webp` | `source/cat.png` |
 | Person 1 (curls, beanie, glasses) | `person1.webp` | `source/person1.png` |
+| Person 2 ("Stonks" parody) | `person2.webp` | `source/person2-stonks.png` |
 
 ## Prompt
 
@@ -64,3 +65,13 @@ Sent in the same chat, starting with: "Same style as the dog sticker, exactly: s
 - Soft rounded face shape, natural eyebrows.
 - Slight playful head tilt is fine, but keep the face toward the viewer.
 - Shoulders only: dark brown/black and tan rain jacket with a white fleece collar peeking out.
+
+### Person 2 subject block ("Stonks" parody)
+
+Special one: same sticker format, but a parody of the "Stonks" meme. The word "STONKS" is meant for an in-game pop-up, not the image.
+
+- Render him in the glossy, smooth, slightly plastic 3D look of the "Stonks" meme character, keeping his real face recognizable.
+- Dark navy business suit, white shirt and a tie. Smug, self-satisfied "genius investor" expression.
+- Behind his shoulder, a bold bright stock-chart arrow zig-zags up and to the right, glowing orange-red, with a hint of a blue grid, all inside the sticker silhouette. No text.
+- Short dark brown curly hair, short trimmed dark beard and mustache, thick dark eyebrows (one slightly raised), light olive skin.
+- One eye squinted more than the other (skeptical, knowing look), closed-lip confident half-smile, slim face with defined cheekbones.
