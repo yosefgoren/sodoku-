@@ -34,9 +34,11 @@ const digitsToString = (vals) => vals.map((v) => (v ? String(v) : ".")).join("")
 // digits lock in place; with it off, nothing about the solution leaks until
 // the board is solved.
 //
-// Guessing: startGuess() snapshots values and notes. Cells that differ from
-// the snapshot are "guess" cells. applyGuess() keeps them; discardGuess()
-// restores the snapshot exactly.
+// Guessing is a stack of layers. Layer 0 is the player's own solving; each
+// guess pushes a layer, started by its "initiator" (one digit in one empty
+// cell). Every edit lands in the top layer: owner[i] / noteOwner[i] record
+// which layer last set a cell's value / notes, which decides its color.
+// popGuess() restores the board exactly as it was before the top guess.
 export class Game {
   constructor(entry, saved, { checkMistakes = false } = {}) {
     this.id = entry.id;
@@ -50,9 +52,22 @@ export class Game {
     this.solved = saved?.solved ?? false;
     this.solvedAt = saved?.solvedAt ?? null;
     this.checkMistakes = checkMistakes;
-    this.guessBase = saved?.guessBase?.values?.length === 81
-      ? { values: toDigits(saved.guessBase.values), notes: [...saved.guessBase.notes] }
-      : null;
+    this.owner = saved?.owner?.length === 81 ? [...saved.owner] : new Array(81).fill(0);
+    this.noteOwner = saved?.noteOwner?.length === 81 ? [...saved.noteOwner] : new Array(81).fill(0);
+    this.layers = (saved?.layers || []).map((l) => ({
+      initiator: l.initiator || null,
+      snapshot: { values: toDigits(l.snapshot.values), notes: [...l.snapshot.notes], owner: [...l.snapshot.owner], noteOwner: [...l.snapshot.noteOwner] },
+    }));
+    this.history = saved?.history ? [...saved.history] : [];
+    // Saves from the old apply/discard guess mode become one layer without an initiator.
+    if (!saved?.layers && saved?.guessBase?.values?.length === 81) {
+      const base = toDigits(saved.guessBase.values);
+      this.layers = [{ initiator: null, snapshot: { values: base, notes: [...saved.guessBase.notes], owner: new Array(81).fill(0), noteOwner: new Array(81).fill(0) } }];
+      for (let i = 0; i < 81; i++) {
+        if (this.values[i] !== base[i]) this.owner[i] = 1;
+        if (this.notes[i] !== saved.guessBase.notes[i]) this.noteOwner[i] = 1;
+      }
+    }
   }
 
   isGiven(i) { return this.givens[i] !== 0; }
@@ -64,34 +79,42 @@ export class Game {
   isLocked(i) { return this.isGiven(i) || (this.checkMistakes && this.isCorrect(i)); }
 
   // ----- Guessing -----
-  get guessing() { return this.guessBase !== null; }
-  isGuessCell(i) { return this.guessing && this.values[i] !== 0 && this.values[i] !== this.guessBase.values[i]; }
-  guessCount() {
-    if (!this.guessing) return 0;
+  get depth() { return this.layers.length; }
+  get topInitiator() { return this.layers.at(-1)?.initiator ?? null; }
+
+  // Starts a new guess layer by placing `digit` in empty cell `i`.
+  guess(i, digit) {
+    if (this.solved || this.isGiven(i) || this.values[i] !== 0) return { changed: false };
+    this.layers.push({
+      initiator: { cell: i, digit },
+      snapshot: { values: [...this.values], notes: [...this.notes], owner: [...this.owner], noteOwner: [...this.noteOwner] },
+    });
+    this.history.push({ cell: i, digit, depth: this.depth, at: Date.now(), undone: false });
+    const r = this.place(i, digit);
+    return { ...r, changed: true, guessed: true };
+  }
+
+  // Cells whose value would change if the top guess were undone.
+  topLayerChanges() {
+    const l = this.layers.at(-1);
+    if (!l) return 0;
     let n = 0;
-    for (let i = 0; i < 81; i++) if (this.values[i] !== this.guessBase.values[i]) n++;
+    for (let i = 0; i < 81; i++) if (this.values[i] !== l.snapshot.values[i]) n++;
     return n;
   }
-  // True if discarding would change anything (values or notes).
-  guessChanged() {
-    if (!this.guessing) return false;
-    return this.guessCount() > 0 || this.notes.some((n, i) => n !== this.guessBase.notes[i]);
-  }
-  startGuess() {
-    if (this.solved || this.guessing) return false;
-    this.guessBase = { values: [...this.values], notes: [...this.notes] };
-    return true;
-  }
-  applyGuess() {
-    if (!this.guessing) return false;
-    this.guessBase = null;
-    return true;
-  }
-  discardGuess() {
-    if (!this.guessing) return false;
-    this.values = [...this.guessBase.values];
-    this.notes = [...this.guessBase.notes];
-    this.guessBase = null;
+
+  // Undoes the top guess: the board goes back to exactly how it was before it.
+  popGuess() {
+    const l = this.layers.pop();
+    if (!l) return false;
+    this.values = l.snapshot.values;
+    this.notes = l.snapshot.notes;
+    this.owner = l.snapshot.owner;
+    this.noteOwner = l.snapshot.noteOwner;
+    if (l.initiator) {
+      const h = [...this.history].reverse().find((e) => !e.undone && e.cell === l.initiator.cell && e.digit === l.initiator.digit);
+      if (h) { h.undone = true; h.undoneAt = Date.now(); }
+    }
     return true;
   }
 
@@ -130,6 +153,7 @@ export class Game {
     if (this.solved || this.isLocked(i)) return { changed: false };
     if (this.values[i] === digit) return { changed: false };
     this.values[i] = digit;
+    this.owner[i] = this.depth;
     const wrong = digit !== this.solution[i];
     if (this.checkMistakes && wrong) {
       this.mistakes++;
@@ -137,17 +161,18 @@ export class Game {
     }
     // Clear this digit from notes in the same row, column and box.
     this.notes[i] = 0;
+    this.noteOwner[i] = this.depth;
     const bit = 1 << digit;
     const clearedNotes = [];
     for (const j of PEERS[i]) {
-      if (this.notes[j] & bit) { this.notes[j] &= ~bit; clearedNotes.push(j); }
+      if (this.notes[j] & bit) { this.notes[j] &= ~bit; this.noteOwner[j] = this.depth; clearedNotes.push(j); }
     }
     const completedUnits = UNITS_OF[i].filter((u) => this.unitComplete(u));
     const digitDone = this.placedCount(digit) === 9;
     this.solved = this.values.every((v, j) => v === this.solution[j]);
     if (this.solved) {
       this.solvedAt = Date.now();
-      this.guessBase = null; // a solved board keeps whatever was guessed
+      this.layers = []; // a solved board keeps whatever was guessed (and its colors)
     }
     return {
       changed: true, correct: !wrong, clearedNotes, completedUnits, digitDone,
@@ -158,14 +183,15 @@ export class Game {
   toggleNote(i, digit) {
     if (this.solved || this.values[i] !== 0) return false;
     this.notes[i] ^= 1 << digit;
+    this.noteOwner[i] = this.depth;
     return true;
   }
 
   // Clears a digit, or the cell's notes. Returns true if anything changed.
   erase(i) {
     if (this.solved || this.isLocked(i)) return false;
-    if (this.values[i] !== 0) { this.values[i] = 0; return true; }
-    if (this.notes[i]) { this.notes[i] = 0; return true; }
+    if (this.values[i] !== 0) { this.values[i] = 0; this.owner[i] = this.depth; return true; }
+    if (this.notes[i]) { this.notes[i] = 0; this.noteOwner[i] = this.depth; return true; }
     return false;
   }
 
@@ -173,12 +199,18 @@ export class Game {
     return {
       puzzle: this.puzzle,
       values: digitsToString(this.values),
-      notes: this.notes,
+      notes: [...this.notes],
       mistakes: this.mistakes,
       elapsedMs: Math.round(this.elapsedMs),
       solved: this.solved,
       solvedAt: this.solvedAt,
-      guessBase: this.guessBase ? { values: digitsToString(this.guessBase.values), notes: this.guessBase.notes } : null,
+      owner: [...this.owner],
+      noteOwner: [...this.noteOwner],
+      layers: this.layers.map((l) => ({
+        initiator: l.initiator,
+        snapshot: { values: digitsToString(l.snapshot.values), notes: [...l.snapshot.notes], owner: [...l.snapshot.owner], noteOwner: [...l.snapshot.noteOwner] },
+      })),
+      history: this.history.map((h) => ({ ...h })),
       updatedAt: Date.now(),
     };
   }

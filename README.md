@@ -57,9 +57,9 @@ Static files only, no build step and no backend: `index.html`, `src/` (plain JS 
 
 - **Progress** is saved in `localStorage`, one key per puzzle id. Each save includes the puzzle string, so progress is never loaded onto a different board.
 - **Mistakes** are a setting, off by default. Off: nothing reveals whether a number is right until the puzzle is solved (no red, no counter, no locking, and the number pad counts placed digits). On: wrong digits turn red and are counted, and correct digits lock.
-- **Guessing**: "Start guess" snapshots the board; numbers placed after that show in a separate guess color. "Apply guess" keeps them, "Discard guess" (after a confirmation) restores the board and notes exactly. A guess in progress survives reloads.
+- **Guessing** is a stack of layers. Turn on **Guess** (one-shot, like Notes), pick an empty cell and a number: that "initiator" starts a new layer. Everything placed or noted afterwards belongs to the top layer and shows in its color (five colors that cycle, never the player's own); the latest initiator is lit up. **Undo guess** (after a confirmation) pops the top layer, restoring the board and notes exactly as they were before it. A small history button lists every guess, including undone ones. Guess is offered only when mistakes are hidden. The stack survives reloads; saves from the earlier apply/discard guess mode load as one layer.
 - **Offline and updates**: the service worker fetches app code and puzzles from the network first (falling back to the cache after 3 s or offline), so a deploy shows up on the next load; images are cache-first. Bump `VERSION` in `sw.js` only when the precache list changes; a new version reloads open tabs once so none mixes old and new code. Settings has "Get latest version", which clears only the offline cache. Progress is in localStorage and is never touched by either.
-- **Keyboard** (desktop): 1–9 to place, Backspace/0 to erase, arrows to move, N for notes, G to start or apply a guess.
+- **Keyboard** (desktop): 1–9 to place, Backspace/0 to erase, arrows to move, N for notes, G for the Guess qualifier.
 
 Run locally with any static server, e.g. `python3 -m http.server`.
 

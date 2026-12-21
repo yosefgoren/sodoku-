@@ -42,58 +42,112 @@ test("number pad counts placed digits, not correct ones, when mistakes are off",
   assert.equal(checked.placedCount(d), before);
 });
 
-test("guess: guessed cells are tracked, apply keeps them, discard restores everything", () => {
+test("guesses stack: each layer owns its edits, popping restores the layer below exactly", () => {
   const g = new Game(entry, null);
-  const [a, b, c] = empties;
-  g.place(a, sol(a));          // before guessing
+  const [a, b, c, d, e] = empties;
+  g.place(a, sol(a));
   g.toggleNote(c, 4);
-  assert.equal(g.startGuess(), true);
-  assert.equal(g.startGuess(), false); // already guessing
-  g.place(b, sol(b));
-  g.erase(a);                   // changing a pre-guess cell is part of the guess too
-  g.toggleNote(c, 5);
-  assert.equal(g.isGuessCell(b), true);
-  assert.equal(g.guessCount(), 2);
-  assert.equal(g.guessChanged(), true);
-  const snapshot = JSON.stringify(g.toJSON().guessBase);
+  assert.equal(g.owner[a], 0);
+  assert.equal(g.depth, 0);
+  assert.equal(g.guess(a, 5).changed, false); // only empty cells can start a guess
 
-  // saved and reloaded mid-guess
+  g.guess(b, sol(b));                         // layer 1
+  assert.equal(g.depth, 1);
+  assert.deepEqual(g.topInitiator, { cell: b, digit: sol(b) });
+  assert.equal(g.owner[b], 1);
+  g.toggleNote(c, 6);
+  assert.equal(g.noteOwner[c], 1);
+  g.erase(a);                                 // erasing a base cell is a layer-1 edit
+  const afterLayer1 = g.toJSON();
+
+  g.guess(d, wrongFor(d));                    // layer 2
+  g.place(e, sol(e));
+  assert.equal(g.depth, 2);
+  assert.equal(g.owner[d], 2);
+  assert.equal(g.owner[e], 2);
+  assert.equal(g.topLayerChanges(), 2);
+
   const reloaded = new Game(entry, JSON.parse(JSON.stringify(g.toJSON())));
-  assert.equal(reloaded.guessing, true);
-  assert.equal(JSON.stringify(reloaded.toJSON().guessBase), snapshot);
+  assert.equal(reloaded.depth, 2);
+  assert.deepEqual(reloaded.topInitiator, { cell: d, digit: wrongFor(d) });
 
-  assert.equal(g.discardGuess(), true);
+  g.popGuess();
+  const back = g.toJSON();
+  for (const k of ["values", "notes", "owner", "noteOwner"]) assert.deepEqual(back[k], afterLayer1[k], k);
+  assert.equal(g.depth, 1);
+
+  g.popGuess();
   assert.equal(g.values[a], sol(a));
   assert.equal(g.values[b], 0);
   assert.equal(g.notes[c], 1 << 4);
-  assert.equal(g.guessing, false);
-
-  g.startGuess();
-  g.place(b, sol(b));
-  g.applyGuess();
-  assert.equal(g.values[b], sol(b));
-  assert.equal(g.isGuessCell(b), false);
-  assert.equal(g.guessing, false);
+  assert.equal(g.depth, 0);
+  assert.equal(g.popGuess(), false);
 });
 
-test("discard restores even correct digits that locked during the guess", () => {
-  const g = new Game(entry, null, { checkMistakes: true });
+test("guess history keeps every guess, marking undone ones", () => {
+  const g = new Game(entry, null);
+  const [a, b] = empties;
+  g.guess(a, sol(a));
+  g.guess(b, wrongFor(b));
+  g.popGuess();
+  assert.equal(g.history.length, 2);
+  assert.equal(g.history[0].undone, false);
+  assert.equal(g.history[1].undone, true);
+  assert.equal(g.history[1].depth, 2);
+  const reloaded = new Game(entry, JSON.parse(JSON.stringify(g.toJSON())));
+  assert.equal(reloaded.history[1].undone, true);
+});
+
+test("peer notes cleared by a guessed digit come back when the guess is undone", () => {
+  const g = new Game(entry, null);
   const i = empties[0];
-  g.startGuess();
-  g.place(i, sol(i));
-  assert.equal(g.isLocked(i), true);
-  g.discardGuess();
+  const peer = empties.find((j) => j !== i && Math.floor(j / 9) === Math.floor(i / 9));
+  g.toggleNote(peer, sol(i));
+  g.guess(i, sol(i));
+  assert.equal(g.notes[peer] & (1 << sol(i)), 0);
+  g.popGuess();
+  assert.ok(g.notes[peer] & (1 << sol(i)));
+});
+
+test("old apply/discard saves become one layer without an initiator", () => {
+  const g = new Game(entry, null);
+  const [a, b] = empties;
+  g.place(a, sol(a));
+  const old = { ...g.toJSON(), layers: undefined, owner: undefined, noteOwner: undefined, history: undefined };
+  old.guessBase = { values: old.values, notes: [...old.notes] };
+  const vals = old.values.split(""); vals[b] = String(sol(b)); old.values = vals.join("");
+  const m = new Game(entry, old);
+  assert.equal(m.depth, 1);
+  assert.equal(m.topInitiator, null);
+  assert.equal(m.owner[b], 1);
+  assert.equal(m.owner[a], 0);
+  m.popGuess();
+  assert.equal(m.values[b], 0);
+  assert.equal(m.values[a], sol(a));
+});
+
+test("undoing a guess restores even digits that locked when mistakes are shown", () => {
+  const g = new Game(entry, null, { checkMistakes: true });
+  const [i, j] = empties;
+  g.guess(i, sol(i));
+  g.place(j, sol(j));
+  assert.equal(g.isLocked(j), true);
+  g.popGuess();
+  assert.equal(g.values[j], 0);
   assert.equal(g.values[i], 0);
 });
 
-test("solving while guessing applies the guess; a full wrong board is reported", () => {
+test("solving inside guesses keeps the board and clears the stack", () => {
   const g = new Game(entry, null);
-  g.startGuess();
+  g.guess(empties[0], sol(empties[0]));
   let last;
-  for (const i of empties) last = g.place(i, sol(i));
+  for (const i of empties.slice(1)) last = g.place(i, sol(i));
   assert.equal(last.solved, true);
-  assert.equal(g.guessing, false);
+  assert.equal(g.depth, 0);
+  assert.equal(g.owner[empties[0]], 1);
+});
 
+test("a full but wrong board is reported", () => {
   const w = new Game(entry, null);
   for (const i of empties.slice(0, -1)) w.place(i, sol(i));
   const end = empties.at(-1);

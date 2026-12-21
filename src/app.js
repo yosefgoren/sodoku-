@@ -22,6 +22,8 @@ const ICONS = {
   play: icon('<path d="M7 4l13 8-13 8z"/>', 'fill="currentColor" stroke="none"'),
   guess: icon('<path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 2.5-3 4.5"/><circle cx="12" cy="18.5" r="0.6" fill="currentColor"/><circle cx="12" cy="12" r="10"/>'),
   x: icon('<path d="M18 6L6 18M6 6l12 12"/>', 'stroke-width="2.5"'),
+  undo: icon('<path d="M9 14L4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/>'),
+  history: icon('<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/>'),
 };
 
 // ---------- Data ----------
@@ -52,11 +54,18 @@ function levelStats(level, puzzles, games) {
 
 function applySettings() {
   document.documentElement.style.setProperty("--accent", settings.digitColor);
-  // Guess numbers need a color that stands apart from the player's own.
-  const warm = ["#e8590c", "#d63384"].includes(settings.digitColor);
-  document.documentElement.style.setProperty("--guess", warm ? "#7c4ddb" : "#e8590c");
+  // Guess layers cycle through colors that stand apart from the player's own.
+  layerColors().forEach((c, k) => document.documentElement.style.setProperty(`--layer-${k + 1}`, c));
   document.documentElement.classList.toggle("no-same", !settings.highlightSame);
 }
+
+const LAYER_PALETTE = ["#e8590c", "#7c4ddb", "#0e9488", "#d63384", "#2f9e44", "#2f6fde"];
+const LAYER_COUNT = 5;
+// The five colors used for guess layers 1, 2, 3... (cycling), never the player's own.
+function layerColors() {
+  return LAYER_PALETTE.filter((c) => c !== settings.digitColor).slice(0, LAYER_COUNT);
+}
+const layerClass = (layer) => (layer > 0 ? `lc-${((layer - 1) % LAYER_COUNT) + 1}` : "");
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
@@ -293,6 +302,7 @@ async function gameView(id) {
   const game = new Game(entry, saved, { checkMistakes: !!settings.showMistakes });
   let touched = !!saved;
   let notesMode = false;
+  let guessMode = false; // one-shot: the next digit starts a new guess layer
   let selected = game.solved ? -1 : firstOpenCell();
   let moveCount = 0;
   let alive = true;
@@ -317,17 +327,19 @@ async function gameView(id) {
         <a class="icon-btn" href="#/level/${level.name}" aria-label="Back">${ICONS.back}</a>
         <div class="game-title">
           <strong>${level.label} #${index + 1}</strong>
-          <span class="muted"><span id="timer">${formatTime(game.elapsedMs)}</span>${game.checkMistakes ? ` · <span id="mistakes"></span>` : ""}</span>
+          <span class="muted"><span id="timer">${formatTime(game.elapsedMs)}</span>${game.checkMistakes ? ` · <span id="mistakes"></span>` : ""}<span class="depth-chip" id="depth-chip" hidden></span></span>
         </div>
-        <button class="icon-btn" id="restart" aria-label="Restart puzzle">${ICONS.restart}</button>
+        <div class="topbar-actions">
+          <button class="icon-btn small" id="history-btn" aria-label="Guess history" hidden>${ICONS.history}</button>
+          <button class="icon-btn" id="restart" aria-label="Restart puzzle">${ICONS.restart}</button>
+        </div>
       </header>
       <div class="board-wrap"><div class="board" id="board" role="grid">${cellHtml}</div></div>
       <div class="tools">
         <button class="tool" id="notes-btn" aria-pressed="false">${ICONS.pencil}<span>Notes</span><span class="badge">Off</span></button>
         <button class="tool" id="erase-btn">${ICONS.eraser}<span>Erase</span></button>
-        <button class="tool" id="guess-start">${ICONS.guess}<span>Start guess</span></button>
-        <button class="tool guess-apply" id="guess-apply" hidden>${ICONS.check}<span>Apply guess</span><span class="badge" id="guess-count">0</span></button>
-        <button class="tool guess-discard" id="guess-discard" hidden>${ICONS.x}<span>Discard guess</span></button>
+        <button class="tool guess-btn" id="guess-btn" aria-pressed="false">${ICONS.guess}<span>Guess</span><span class="badge">Off</span></button>
+        <button class="tool undo-guess" id="undo-guess" hidden>${ICONS.undo}<span>Undo guess</span><span class="badge" id="depth-badge"></span></button>
       </div>
       <div class="pad" id="pad">${padHtml}</div>
       <div class="solved-bar" id="solved-bar" hidden>
@@ -347,6 +359,7 @@ async function gameView(id) {
     const sel = selected;
     const selVal = sel >= 0 ? game.values[sel] : 0;
     const peerSet = sel >= 0 ? new Set(PEERS[sel]) : new Set();
+    const init = game.topInitiator;
     for (let i = 0; i < 81; i++) {
       const el = cells[i];
       const v = game.values[i];
@@ -354,7 +367,14 @@ async function gameView(id) {
       cl.toggle("given", game.isGiven(i));
       cl.toggle("mine", v !== 0 && !game.isGiven(i));
       cl.toggle("wrong", game.showsWrong(i));
-      cl.toggle("guess", game.isGuessCell(i));
+      // Color comes from the layer that last set what the cell shows.
+      const lc = game.isGiven(i) ? "" : layerClass(v ? game.owner[i] : game.noteOwner[i]);
+      if (el.dataset.lc !== lc) {
+        if (el.dataset.lc) cl.remove(el.dataset.lc);
+        if (lc) cl.add(lc);
+        el.dataset.lc = lc;
+      }
+      cl.toggle("initiator", !!init && init.cell === i && v !== 0);
       cl.toggle("selected", i === sel);
       cl.toggle("peer", peerSet.has(i));
       cl.toggle("same", selVal !== 0 && v === selVal && i !== sel && !game.showsWrong(i));
@@ -387,15 +407,31 @@ async function gameView(id) {
       mistakesEl.textContent = game.mistakes === 1 ? "1 mistake" : `${game.mistakes} mistakes`;
       mistakesEl.classList.toggle("has", game.mistakes > 0);
     }
-    board.classList.toggle("guessing", game.guessing);
-    document.getElementById("guess-start").hidden = game.guessing;
-    document.getElementById("guess-apply").hidden = !game.guessing;
-    document.getElementById("guess-discard").hidden = !game.guessing;
-    document.getElementById("guess-count").textContent = game.guessCount();
+    // Guessing gives away nothing only when mistakes are hidden, so the Guess
+    // button is offered only then. Undo stays available for existing layers.
+    const depth = game.depth;
+    const topLc = layerClass(depth);
+    const guessBtn = document.getElementById("guess-btn");
+    guessBtn.hidden = game.checkMistakes;
+    guessBtn.classList.toggle("on", guessMode);
+    guessBtn.setAttribute("aria-pressed", String(guessMode));
+    guessBtn.querySelector(".badge").textContent = guessMode ? "On" : "Off";
+    guessBtn.className = guessBtn.className.replace(/\blc-\d\b/g, "").trim() + " " + layerClass(depth + 1);
+    const undoBtn = document.getElementById("undo-guess");
+    undoBtn.hidden = depth === 0;
+    undoBtn.className = `tool undo-guess ${topLc}`;
+    document.getElementById("depth-badge").textContent = depth;
+    const chip = document.getElementById("depth-chip");
+    chip.hidden = depth === 0;
+    chip.className = `depth-chip ${topLc}`;
+    chip.textContent = `Guess ${depth}`;
+    board.className = `board ${depth ? `guessing ${topLc}` : ""}`;
+    document.getElementById("history-btn").hidden = game.history.length === 0;
+    const pad = document.querySelector(".pad");
+    pad.className = `pad ${notesMode ? "notes-mode" : ""} ${guessMode ? `guess-mode ${layerClass(depth + 1)}` : ""}`;
     notesBtn.classList.toggle("on", notesMode);
     notesBtn.setAttribute("aria-pressed", String(notesMode));
     notesBtn.querySelector(".badge").textContent = notesMode ? "On" : "Off";
-    document.querySelector(".pad").classList.toggle("notes-mode", notesMode);
     const bar = document.getElementById("solved-bar");
     bar.hidden = !game.solved;
     document.querySelector(".tools").hidden = game.solved;
@@ -420,6 +456,18 @@ async function gameView(id) {
 
   function input(digit) {
     if (selected < 0 || game.solved) return;
+    if (guessMode) {
+      if (game.isGiven(selected) || game.values[selected] !== 0) {
+        toast("A guess starts in an empty cell. Pick one, then a number.");
+        animate(selected, "shake");
+        return;
+      }
+      guessMode = false; // one-shot
+      const r = game.guess(selected, digit);
+      touched = true;
+      afterPlace(r, digit);
+      return;
+    }
     if (notesMode && game.values[selected] === 0) {
       if (game.isLocked(selected)) return;
       game.toggleNote(selected, digit);
@@ -430,6 +478,10 @@ async function gameView(id) {
     const r = game.place(selected, digit);
     if (!r.changed) return;
     touched = true;
+    afterPlace(r, digit);
+  }
+
+  function afterPlace(r, digit) {
     render();
     if (game.checkMistakes && !r.correct) {
       animate(selected, "shake");
@@ -457,7 +509,7 @@ async function gameView(id) {
         btn.addEventListener("animationend", () => btn.classList.remove("celebrate"), { once: true });
       }
       if (r.full && !r.solved) {
-        toast(game.guessing ? "The board is full, but it isn't solved yet. Maybe discard this guess?" : "The board is full, but it isn't solved yet.");
+        toast(game.depth ? "The board is full, but it isn't solved yet. Maybe undo a guess?" : "The board is full, but it isn't solved yet.");
       }
     }
     save();
@@ -485,39 +537,57 @@ async function gameView(id) {
     const b = e.target.closest(".pad-btn");
     if (b) input(Number(b.dataset.d));
   });
-  notesBtn.onclick = () => { notesMode = !notesMode; render(); };
+  notesBtn.onclick = () => { notesMode = !notesMode; if (notesMode) guessMode = false; render(); };
 
   // ----- Guessing -----
-  function startGuess() {
-    if (!game.startGuess()) return;
-    touched = true;
-    render(); save();
-    toast("Guess mode: new numbers are marked until you apply or discard.");
+  const cellName = (i) => `row ${rowOf(i) + 1}, column ${colOf(i) + 1}`;
+  function toggleGuessMode() {
+    if (game.checkMistakes || game.solved) return;
+    guessMode = !guessMode;
+    if (guessMode) notesMode = false;
+    render();
   }
-  function applyGuess() {
-    const cellsGuessed = [...Array(81).keys()].filter((i) => game.isGuessCell(i));
-    if (!game.applyGuess()) return;
-    render(); save();
-    cellsGuessed.forEach((i, k) => animate(i, "pop", k * 25));
-  }
-  async function discardGuess() {
-    if (!game.guessing) return;
-    if (game.guessChanged()) {
-      const n = game.guessCount();
-      const ok = await confirmSheet({
-        title: "Discard this guess?",
-        text: n ? `${n === 1 ? "1 number" : `${n} numbers`} you placed while guessing will be removed, and the board goes back to how it was.` : "Notes you changed while guessing will go back to how they were.",
-        ok: "Discard guess",
-        cancel: "Keep guessing",
-      });
-      if (!ok || !alive) return;
-    }
-    game.discardGuess();
+  async function undoGuess() {
+    if (!game.depth) return;
+    const init = game.topInitiator;
+    const n = game.topLayerChanges();
+    const what = init ? `the ${init.digit} in ${cellName(init.cell)}` : "this guess";
+    const ok = await confirmSheet({
+      title: `Undo guess ${game.depth}?`,
+      text: `This removes ${what}${n > 1 ? ` and the ${n - 1 === 1 ? "number" : `${n - 1} numbers`} placed after it` : ""}. Notes go back to how they were before the guess.`,
+      ok: "Undo guess",
+      cancel: "Keep it",
+    });
+    if (!ok || !alive) return;
+    game.popGuess();
+    if (init) selected = init.cell;
     render(); save();
   }
-  document.getElementById("guess-start").onclick = startGuess;
-  document.getElementById("guess-apply").onclick = applyGuess;
-  document.getElementById("guess-discard").onclick = discardGuess;
+  function showHistory() {
+    const rows = [...game.history].reverse().map((h) => `
+      <li class="${h.undone ? "undone" : ""}">
+        <span class="hist-dot ${layerClass(h.depth)}"></span>
+        <span><b>${h.digit}</b> in ${cellName(h.cell)}</span>
+        <span class="muted">guess ${h.depth} · ${h.undone ? "undone" : "active"}</span>
+      </li>`).join("");
+    const dlg = document.createElement("div");
+    dlg.className = "overlay";
+    dlg.innerHTML = `
+      <div class="sheet history" role="dialog" aria-label="Guess history">
+        <h2>Guess history</h2>
+        <p class="muted small">Every guess on this puzzle, newest first.</p>
+        <ul class="hist-list">${rows}</ul>
+        <button class="btn wide" data-close>Close</button>
+      </div>`;
+    document.body.appendChild(dlg);
+    requestAnimationFrame(() => dlg.classList.add("show"));
+    dlg.addEventListener("click", (e) => {
+      if (e.target === dlg || e.target.closest("[data-close]")) { dlg.classList.remove("show"); setTimeout(() => dlg.remove(), 200); }
+    });
+  }
+  document.getElementById("guess-btn").onclick = toggleGuessMode;
+  document.getElementById("undo-guess").onclick = undoGuess;
+  document.getElementById("history-btn").onclick = showHistory;
   document.getElementById("erase-btn").onclick = erase;
   const restart = () => {
     deleteGame(game.id);
@@ -534,8 +604,8 @@ async function gameView(id) {
     const k = e.key;
     if (/^[1-9]$/.test(k)) { input(Number(k)); e.preventDefault(); }
     else if (k === "Backspace" || k === "Delete" || k === "0") { erase(); e.preventDefault(); }
-    else if (k === "n" || k === "N") { notesMode = !notesMode; render(); }
-    else if (k === "g" || k === "G") { game.guessing ? applyGuess() : startGuess(); }
+    else if (k === "n" || k === "N") { notesMode = !notesMode; if (notesMode) guessMode = false; render(); }
+    else if (k === "g" || k === "G") { toggleGuessMode(); }
     else if (k.startsWith("Arrow")) {
       if (selected < 0) selected = 0;
       let r = rowOf(selected), c = colOf(selected);

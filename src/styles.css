@@ -376,21 +376,46 @@ button, a, .cell { touch-action: manipulation; user-select: none; -webkit-user-s
 }
 .ad-remove.nope { animation: shake 0.35s ease; color: var(--wrong); }
 
-/* ---------- Guessing ---------- */
-:root { --guess: #e8590c; }
-.cell.guess .digit { color: var(--guess); font-weight: 700; }
-.cell.guess::after {
-  content: ""; position: absolute; inset: 3px; border-radius: 6px;
-  background: color-mix(in srgb, var(--guess) 12%, transparent); pointer-events: none;
+/* ---------- Guess layers ---------- */
+:root { --layer-1: #e8590c; --layer-2: #7c4ddb; --layer-3: #0e9488; --layer-4: #d63384; --layer-5: #2f9e44; }
+.lc-1 { --lc: var(--layer-1); } .lc-2 { --lc: var(--layer-2); } .lc-3 { --lc: var(--layer-3); }
+.lc-4 { --lc: var(--layer-4); } .lc-5 { --lc: var(--layer-5); }
+/* numbers and notes take the color of the layer that set them */
+.cell.mine[class*="lc-"] .digit { color: var(--lc); font-weight: 700; }
+.cell[class*="lc-"] .notes { color: var(--lc); }
+/* the latest guess initiator lights up in its layer's color */
+.cell.initiator { background: color-mix(in srgb, var(--lc) 26%, var(--surface)); }
+.cell.initiator.selected { background: color-mix(in srgb, var(--lc) 40%, var(--surface)); }
+.cell.initiator::after {
+  content: ""; position: absolute; inset: 2px; border-radius: 6px; pointer-events: none;
+  box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--lc) 70%, transparent);
 }
-.board.guessing { border-color: var(--guess); box-shadow: 0 0 0 3px color-mix(in srgb, var(--guess) 25%, transparent), var(--shadow); }
+.board.guessing { border-color: var(--lc); box-shadow: 0 0 0 3px color-mix(in srgb, var(--lc) 25%, transparent), var(--shadow); }
+
 .tools { flex-wrap: nowrap; gap: 6px; }
 .tools .tool { flex: 1 1 0; min-width: 0; max-width: 104px; padding: 8px 4px; font-size: 12px; line-height: 1.2; text-align: center; }
 .tools .tool .badge { right: 6px; }
-.tool.guess-apply { color: var(--ok); background: color-mix(in srgb, var(--ok) 12%, transparent); }
-.tool.guess-apply .badge { background: var(--ok); color: #fff; }
-.tool.guess-discard { color: var(--wrong); background: color-mix(in srgb, var(--wrong) 10%, transparent); }
-#guess-start { color: var(--guess); }
+.tool.guess-btn { color: var(--lc, var(--muted)); }
+.tool.guess-btn.on { background: color-mix(in srgb, var(--lc) 14%, transparent); }
+.tool.guess-btn.on .badge { background: var(--lc); color: #fff; }
+.tool.undo-guess { color: var(--lc); background: color-mix(in srgb, var(--lc) 10%, transparent); }
+.tool.undo-guess .badge { background: var(--lc); color: #fff; }
+.pad.guess-mode .pad-btn { box-shadow: 0 0 0 2px var(--lc, var(--accent)), var(--shadow); }
+
+.depth-chip {
+  display: inline-block; margin-left: 6px; padding: 0 7px; border-radius: 8px;
+  font-size: 12px; font-weight: 700; color: #fff; background: var(--lc); vertical-align: 1px;
+}
+.topbar-actions { display: flex; align-items: center; }
+.icon-btn.small { width: 36px; color: var(--muted); }
+.icon-btn.small svg { width: 20px; height: 20px; }
+
+.hist-list { list-style: none; padding: 0; margin: 0 0 8px; max-height: 50vh; overflow: auto; }
+.hist-list li { display: grid; grid-template-columns: 14px 1fr auto; align-items: center; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--line); font-size: 15px; }
+.hist-list li.undone > span:nth-child(2) { text-decoration: line-through; opacity: 0.6; }
+.hist-list .muted { font-size: 13px; }
+.hist-dot { width: 12px; height: 12px; border-radius: 50%; background: var(--lc); }
+.small { font-size: 13px; }
 
 .setting small { display: block; font-size: 12px; font-weight: 400; margin-top: 2px; }
 .win-stats.two { grid-template-columns: repeat(2, 1fr); }
