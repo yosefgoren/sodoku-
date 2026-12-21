@@ -1,12 +1,16 @@
-// Service worker: makes the app work offline.
-// Everything is served from the cache first (instant, offline-safe) and
-// refreshed in the background, so a new deploy shows up on the next visit.
-// Ads and uploaded images are cached the first time they are shown.
-// Bump VERSION when the list of files changes.
+// Service worker: makes the app work offline without holding back updates.
+//
+// - App code, pages and puzzle data: network first, so a new deploy shows up on
+//   the next load. If the network is slow (over 3 s) or offline, the cached copy is used.
+// - Images (icons, character art, uploaded ad images): cache first, they rarely change.
+// - The API and the admin page are never cached.
+//
+// Progress is in localStorage, which this file never touches.
 
-const VERSION = "v2";
+const VERSION = "v3";
 const CACHE = `sodoku-${VERSION}`;
-const FILES = [
+const NETWORK_TIMEOUT_MS = 3000;
+const PRECACHE = [
   "./",
   "index.html",
   "manifest.webmanifest",
@@ -30,37 +34,63 @@ const FILES = [
 ];
 
 self.addEventListener("install", (event) => {
-  event.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)).then(() => self.skipWaiting()));
+  event.waitUntil(
+    caches.open(CACHE)
+      .then((c) => c.addAll(PRECACHE.map((u) => new Request(u, { cache: "reload" }))))
+      .then(() => self.skipWaiting())
+  );
 });
 
 self.addEventListener("activate", (event) => {
-  event.waitUntil(
-    caches.keys()
-      .then((keys) => Promise.all(keys.filter((k) => k.startsWith("sodoku-") && k !== CACHE).map((k) => caches.delete(k))))
-      .then(() => self.clients.claim())
-  );
+  event.waitUntil((async () => {
+    const old = (await caches.keys()).filter((k) => k.startsWith("sodoku-") && k !== CACHE);
+    await Promise.all(old.map((k) => caches.delete(k)));
+    await self.clients.claim();
+    // Replacing an older version: reload open tabs once so none keeps running a
+    // mix of old and new code. (Progress is saved on every move.)
+    if (old.length) {
+      const tabs = await self.clients.matchAll({ type: "window" });
+      await Promise.all(tabs.map((t) => t.navigate(t.url).catch(() => {})));
+    }
+  })());
 });
+
+const isImage = (path) => /\.(png|jpe?g|webp|gif|svg)$/i.test(path) || path.startsWith("/media/");
 
 self.addEventListener("fetch", (event) => {
   const req = event.request;
   const url = new URL(req.url);
   if (req.method !== "GET" || url.origin !== location.origin) return;
-  // The API (live ad config) and the admin page always go to the network.
   if (url.pathname.startsWith("/api/") || url.pathname.startsWith("/admin")) return;
-  event.respondWith((async () => {
-    const cache = await caches.open(CACHE);
-    // Top-level page loads are answered with the app shell. (Ad iframes are
-    // navigations too, but their destination is "iframe", so they're cached as-is.)
-    const key = req.mode === "navigate" && req.destination === "document" ? "./" : req;
-    const cached = await cache.match(key, { ignoreSearch: true });
-    const refresh = fetch(req).then((res) => {
-      if (res.ok && res.type === "basic") cache.put(key, res.clone());
-      return res;
-    }).catch(() => null);
-    if (cached) {
-      event.waitUntil(refresh);
-      return cached;
-    }
-    return (await refresh) || new Response("Offline", { status: 503 });
-  })());
+
+  // Top-level page loads all map to the app shell. (Ad iframes are navigations
+  // too, but their destination is "iframe", so they're cached as themselves.)
+  const key = req.mode === "navigate" && req.destination === "document" ? "./" : req;
+  event.respondWith(isImage(url.pathname) ? cacheFirst(req, key) : networkFirst(req, key));
 });
+
+async function cacheFirst(req, key) {
+  const cache = await caches.open(CACHE);
+  const hit = await cache.match(key, { ignoreSearch: true });
+  if (hit) return hit;
+  const res = await fetch(req);
+  if (res.ok && res.type === "basic") cache.put(key, res.clone());
+  return res;
+}
+
+async function networkFirst(req, key) {
+  const cache = await caches.open(CACHE);
+  const network = fetch(req, { cache: "no-cache" }).then((res) => {
+    if (res.ok && res.type === "basic") cache.put(key, res.clone());
+    return res;
+  });
+  const timeout = new Promise((resolve) => setTimeout(resolve, NETWORK_TIMEOUT_MS, null));
+  try {
+    const res = await Promise.race([network, timeout]);
+    if (res) return res;
+  } catch { /* offline: fall back to the cache */ }
+  const hit = await cache.match(key, { ignoreSearch: true });
+  if (hit) return hit;
+  // Nothing cached: wait for the network after all.
+  return network.catch(() => new Response("Offline", { status: 503 }));
+}

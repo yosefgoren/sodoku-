@@ -229,6 +229,7 @@ function openSettings(onClose) {
         <input type="checkbox" id="hl" ${settings.highlightSame ? "checked" : ""}>
         <span class="switch"></span>
       </label>
+      <button class="btn wide" id="update">Get latest version</button>
       <button class="btn danger wide" id="reset">Reset all progress</button>
       <button class="btn primary wide" id="close">Done</button>
     </div>`;
@@ -258,6 +259,17 @@ function openSettings(onClose) {
   dlg.querySelector("#mistakes-setting").onchange = (e) => {
     settings.showMistakes = e.target.checked;
     saveSettings(settings);
+  };
+  // Clears only the offline cache (never progress, which lives in localStorage) and reloads.
+  dlg.querySelector("#update").onclick = async (e) => {
+    e.currentTarget.textContent = "Updating…";
+    try {
+      const keys = await caches.keys();
+      await Promise.all(keys.filter((k) => k.startsWith("sodoku-")).map((k) => caches.delete(k)));
+      const reg = await navigator.serviceWorker?.getRegistration();
+      await reg?.update();
+    } catch {}
+    location.reload();
   };
   dlg.querySelector("#reset").onclick = () => {
     if (confirm("Erase all saved games and stats? This can't be undone.")) {
