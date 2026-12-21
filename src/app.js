@@ -20,6 +20,8 @@ const ICONS = {
   restart: icon('<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/>'),
   check: icon('<path d="M20 6L9 17l-5-5"/>', 'stroke-width="3"'),
   play: icon('<path d="M7 4l13 8-13 8z"/>', 'fill="currentColor" stroke="none"'),
+  guess: icon('<path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 2.5-3 4.5"/><circle cx="12" cy="18.5" r="0.6" fill="currentColor"/><circle cx="12" cy="12" r="10"/>'),
+  x: icon('<path d="M18 6L6 18M6 6l12 12"/>', 'stroke-width="2.5"'),
 };
 
 // ---------- Data ----------
@@ -50,10 +52,50 @@ function levelStats(level, puzzles, games) {
 
 function applySettings() {
   document.documentElement.style.setProperty("--accent", settings.digitColor);
+  // Guess numbers need a color that stands apart from the player's own.
+  const warm = ["#e8590c", "#d63384"].includes(settings.digitColor);
+  document.documentElement.style.setProperty("--guess", warm ? "#7c4ddb" : "#e8590c");
   document.documentElement.classList.toggle("no-same", !settings.highlightSame);
 }
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+// ---------- Toast and confirm ----------
+function toast(text) {
+  document.querySelectorAll(".toast").forEach((t) => t.remove());
+  const t = document.createElement("div");
+  t.className = "toast";
+  t.setAttribute("role", "status");
+  t.textContent = text;
+  // In a game, sit in the gap just above the buttons, clear of the board and pad.
+  const anchor = document.querySelector(".game .tools:not([hidden]), .game .solved-bar:not([hidden])");
+  if (anchor) t.style.bottom = `${window.innerHeight - anchor.getBoundingClientRect().top + 10}px`;
+  document.body.appendChild(t);
+  requestAnimationFrame(() => t.classList.add("show"));
+  setTimeout(() => { t.classList.remove("show"); setTimeout(() => t.remove(), 300); }, 2800);
+}
+
+// A bottom sheet asking to confirm. Resolves true for ok, false otherwise.
+function confirmSheet({ title, text, ok = "OK", cancel = "Cancel" }) {
+  return new Promise((resolve) => {
+    const dlg = document.createElement("div");
+    dlg.className = "overlay";
+    dlg.innerHTML = `
+      <div class="sheet confirm" role="alertdialog" aria-label="${esc(title)}">
+        <h2>${esc(title)}</h2>
+        <p class="muted">${esc(text)}</p>
+        <button class="btn danger-solid wide" data-ok>${esc(ok)}</button>
+        <button class="btn wide" data-cancel>${esc(cancel)}</button>
+      </div>`;
+    document.body.appendChild(dlg);
+    requestAnimationFrame(() => dlg.classList.add("show"));
+    const done = (v) => { dlg.classList.remove("show"); setTimeout(() => dlg.remove(), 200); resolve(v); };
+    dlg.addEventListener("click", (e) => {
+      if (e.target.closest("[data-ok]")) done(true);
+      else if (e.target === dlg || e.target.closest("[data-cancel]")) done(false);
+    });
+  });
+}
 
 // ---------- Router ----------
 async function route() {
@@ -178,6 +220,11 @@ function openSettings(onClose) {
         ${[1, 7, 4].map((d) => `<span class="preview mine">${d}</span>`).join("")}
       </div>
       <label class="setting toggle">
+        <span>Show mistakes<small class="muted">Mark wrong numbers in red and count them</small></span>
+        <input type="checkbox" id="mistakes-setting" ${settings.showMistakes ? "checked" : ""}>
+        <span class="switch"></span>
+      </label>
+      <label class="setting toggle">
         <span>Highlight matching numbers</span>
         <input type="checkbox" id="hl" ${settings.highlightSame ? "checked" : ""}>
         <span class="switch"></span>
@@ -208,6 +255,10 @@ function openSettings(onClose) {
     saveSettings(settings);
     applySettings();
   };
+  dlg.querySelector("#mistakes-setting").onchange = (e) => {
+    settings.showMistakes = e.target.checked;
+    saveSettings(settings);
+  };
   dlg.querySelector("#reset").onclick = () => {
     if (confirm("Erase all saved games and stats? This can't be undone.")) {
       resetAll();
@@ -227,7 +278,7 @@ async function gameView(id) {
   if (index < 0) { location.hash = "#/"; return; }
   const entry = list[index];
   const saved = loadGame(entry);
-  const game = new Game(entry, saved);
+  const game = new Game(entry, saved, { checkMistakes: !!settings.showMistakes });
   let touched = !!saved;
   let notesMode = false;
   let selected = game.solved ? -1 : firstOpenCell();
@@ -254,7 +305,7 @@ async function gameView(id) {
         <a class="icon-btn" href="#/level/${level.name}" aria-label="Back">${ICONS.back}</a>
         <div class="game-title">
           <strong>${level.label} #${index + 1}</strong>
-          <span class="muted"><span id="timer">${formatTime(game.elapsedMs)}</span> · <span id="mistakes"></span></span>
+          <span class="muted"><span id="timer">${formatTime(game.elapsedMs)}</span>${game.checkMistakes ? ` · <span id="mistakes"></span>` : ""}</span>
         </div>
         <button class="icon-btn" id="restart" aria-label="Restart puzzle">${ICONS.restart}</button>
       </header>
@@ -262,6 +313,9 @@ async function gameView(id) {
       <div class="tools">
         <button class="tool" id="notes-btn" aria-pressed="false">${ICONS.pencil}<span>Notes</span><span class="badge">Off</span></button>
         <button class="tool" id="erase-btn">${ICONS.eraser}<span>Erase</span></button>
+        <button class="tool" id="guess-start">${ICONS.guess}<span>Start guess</span></button>
+        <button class="tool guess-apply" id="guess-apply" hidden>${ICONS.check}<span>Apply guess</span><span class="badge" id="guess-count">0</span></button>
+        <button class="tool guess-discard" id="guess-discard" hidden>${ICONS.x}<span>Discard guess</span></button>
       </div>
       <div class="pad" id="pad">${padHtml}</div>
       <div class="solved-bar" id="solved-bar" hidden>
@@ -287,11 +341,12 @@ async function gameView(id) {
       const cl = el.classList;
       cl.toggle("given", game.isGiven(i));
       cl.toggle("mine", v !== 0 && !game.isGiven(i));
-      cl.toggle("wrong", game.isWrong(i));
+      cl.toggle("wrong", game.showsWrong(i));
+      cl.toggle("guess", game.isGuessCell(i));
       cl.toggle("selected", i === sel);
       cl.toggle("peer", peerSet.has(i));
-      cl.toggle("same", selVal !== 0 && v === selVal && i !== sel && !game.isWrong(i));
-      cl.toggle("conflict", selVal !== 0 && game.isWrong(sel) && peerSet.has(i) && v === selVal);
+      cl.toggle("same", selVal !== 0 && v === selVal && i !== sel && !game.showsWrong(i));
+      cl.toggle("conflict", selVal !== 0 && game.showsWrong(sel) && peerSet.has(i) && v === selVal);
       const key = v ? `v${v}` : `n${game.notes[i]}:${selVal}`;
       if (el.dataset.key !== key) {
         el.dataset.key = key;
@@ -308,13 +363,23 @@ async function gameView(id) {
     }
     for (const b of padBtns) {
       const d = Number(b.dataset.d);
-      const left = 9 - game.placedCount(d);
+      // With mistakes hidden there can be more than nine of a digit on the board.
+      const left = Math.max(0, 9 - game.placedCount(d));
       b.querySelector(".pad-left").textContent = left || "";
       b.classList.toggle("done", left === 0);
+      // With mistakes hidden, a "done" digit may include wrong ones, so keep it tappable.
+      b.classList.toggle("soft", left === 0 && !game.checkMistakes);
       b.disabled = game.solved;
     }
-    mistakesEl.textContent = game.mistakes === 1 ? "1 mistake" : `${game.mistakes} mistakes`;
-    mistakesEl.classList.toggle("has", game.mistakes > 0);
+    if (mistakesEl) {
+      mistakesEl.textContent = game.mistakes === 1 ? "1 mistake" : `${game.mistakes} mistakes`;
+      mistakesEl.classList.toggle("has", game.mistakes > 0);
+    }
+    board.classList.toggle("guessing", game.guessing);
+    document.getElementById("guess-start").hidden = game.guessing;
+    document.getElementById("guess-apply").hidden = !game.guessing;
+    document.getElementById("guess-discard").hidden = !game.guessing;
+    document.getElementById("guess-count").textContent = game.guessCount();
     notesBtn.classList.toggle("on", notesMode);
     notesBtn.setAttribute("aria-pressed", String(notesMode));
     notesBtn.querySelector(".badge").textContent = notesMode ? "On" : "Off";
@@ -354,7 +419,7 @@ async function gameView(id) {
     if (!r.changed) return;
     touched = true;
     render();
-    if (!r.correct) {
+    if (game.checkMistakes && !r.correct) {
       animate(selected, "shake");
       navigator.vibrate?.(60);
     } else if (r.solved) {
@@ -378,6 +443,9 @@ async function gameView(id) {
         const btn = padBtns[digit - 1];
         btn.classList.add("celebrate");
         btn.addEventListener("animationend", () => btn.classList.remove("celebrate"), { once: true });
+      }
+      if (r.full && !r.solved) {
+        toast(game.guessing ? "The board is full, but it isn't solved yet. Maybe discard this guess?" : "The board is full, but it isn't solved yet.");
       }
     }
     save();
@@ -406,6 +474,38 @@ async function gameView(id) {
     if (b) input(Number(b.dataset.d));
   });
   notesBtn.onclick = () => { notesMode = !notesMode; render(); };
+
+  // ----- Guessing -----
+  function startGuess() {
+    if (!game.startGuess()) return;
+    touched = true;
+    render(); save();
+    toast("Guess mode: new numbers are marked until you apply or discard.");
+  }
+  function applyGuess() {
+    const cellsGuessed = [...Array(81).keys()].filter((i) => game.isGuessCell(i));
+    if (!game.applyGuess()) return;
+    render(); save();
+    cellsGuessed.forEach((i, k) => animate(i, "pop", k * 25));
+  }
+  async function discardGuess() {
+    if (!game.guessing) return;
+    if (game.guessChanged()) {
+      const n = game.guessCount();
+      const ok = await confirmSheet({
+        title: "Discard this guess?",
+        text: n ? `${n === 1 ? "1 number" : `${n} numbers`} you placed while guessing will be removed, and the board goes back to how it was.` : "Notes you changed while guessing will go back to how they were.",
+        ok: "Discard guess",
+        cancel: "Keep guessing",
+      });
+      if (!ok || !alive) return;
+    }
+    game.discardGuess();
+    render(); save();
+  }
+  document.getElementById("guess-start").onclick = startGuess;
+  document.getElementById("guess-apply").onclick = applyGuess;
+  document.getElementById("guess-discard").onclick = discardGuess;
   document.getElementById("erase-btn").onclick = erase;
   const restart = () => {
     deleteGame(game.id);
@@ -423,6 +523,7 @@ async function gameView(id) {
     if (/^[1-9]$/.test(k)) { input(Number(k)); e.preventDefault(); }
     else if (k === "Backspace" || k === "Delete" || k === "0") { erase(); e.preventDefault(); }
     else if (k === "n" || k === "N") { notesMode = !notesMode; render(); }
+    else if (k === "g" || k === "G") { game.guessing ? applyGuess() : startGuess(); }
     else if (k.startsWith("Arrow")) {
       if (selected < 0) selected = 0;
       let r = rowOf(selected), c = colOf(selected);
@@ -468,9 +569,9 @@ async function gameView(id) {
         <div class="win-badge">${ICONS.check}</div>
         <h2>Solved!</h2>
         <p class="muted">${level.label} #${index + 1}</p>
-        <div class="win-stats">
+        <div class="win-stats ${game.checkMistakes ? "" : "two"}">
           <div><strong>${formatTime(game.elapsedMs)}</strong><span class="muted">${isBest ? "New best!" : "Time"}</span></div>
-          <div><strong>${game.mistakes}</strong><span class="muted">${game.mistakes === 1 ? "Mistake" : "Mistakes"}</span></div>
+          ${game.checkMistakes ? `<div><strong>${game.mistakes}</strong><span class="muted">${game.mistakes === 1 ? "Mistake" : "Mistakes"}</span></div>` : ""}
           <div><strong>${s.solved}/${s.count}</strong><span class="muted">Solved</span></div>
         </div>
         ${nextIdx !== undefined ? `<a class="btn primary wide" href="#/play/${list[nextIdx].id}">Next puzzle</a>` : ""}

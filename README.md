@@ -56,9 +56,10 @@ QQWing (GPL-2.0) is used only as an offline tool via a git submodule. It is not 
 Static files only, no build step and no backend: `index.html`, `src/` (plain JS modules and CSS), `sw.js`, `manifest.webmanifest`, `icons/`, and the `puzzles/` data.
 
 - **Progress** is saved in `localStorage`, one key per puzzle id. Each save includes the puzzle string, so progress is never loaded onto a different board.
-- **Mistakes** are flagged instantly against the stored solution. Correct digits lock in place and clear matching pencil notes in their row, column and box.
+- **Mistakes** are a setting, off by default. Off: nothing reveals whether a number is right until the puzzle is solved (no red, no counter, no locking, and the number pad counts placed digits). On: wrong digits turn red and are counted, and correct digits lock.
+- **Guessing**: "Start guess" snapshots the board; numbers placed after that show in a separate guess color. "Apply guess" keeps them, "Discard guess" (after a confirmation) restores the board and notes exactly. A guess in progress survives reloads.
 - **Offline**: the service worker caches the app and all puzzles, so it works with no connection once visited, and can be installed to the home screen. Bump `VERSION` in `sw.js` when adding or renaming files.
-- **Keyboard** (desktop): 1–9 to place, Backspace/0 to erase, arrows to move, N for notes.
+- **Keyboard** (desktop): 1–9 to place, Backspace/0 to erase, arrows to move, N for notes, G to start or apply a guess.
 
 Run locally with any static server, e.g. `python3 -m http.server`.
 

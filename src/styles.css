@@ -252,6 +252,7 @@ button, a, .cell { touch-action: manipulation; user-select: none; -webkit-user-s
 .pad-left { font-size: 11px; color: var(--muted); font-weight: 600; min-height: 14px; }
 .notes-mode .pad-digit { font-size: 20px; color: var(--muted); }
 .pad-btn.done { opacity: 0.25; pointer-events: none; }
+.pad-btn.done.soft { pointer-events: auto; }
 .pad-btn.celebrate { animation: celebrate 0.6s ease; opacity: 1; }
 @keyframes celebrate {
   0% { transform: scale(1); background: var(--surface); }
@@ -374,3 +375,33 @@ button, a, .cell { touch-action: manipulation; user-select: none; -webkit-user-s
   border-top: 1px solid var(--line);
 }
 .ad-remove.nope { animation: shake 0.35s ease; color: var(--wrong); }
+
+/* ---------- Guessing ---------- */
+:root { --guess: #e8590c; }
+.cell.guess .digit { color: var(--guess); font-weight: 700; }
+.cell.guess::after {
+  content: ""; position: absolute; inset: 3px; border-radius: 6px;
+  background: color-mix(in srgb, var(--guess) 12%, transparent); pointer-events: none;
+}
+.board.guessing { border-color: var(--guess); box-shadow: 0 0 0 3px color-mix(in srgb, var(--guess) 25%, transparent), var(--shadow); }
+.tools { flex-wrap: nowrap; gap: 6px; }
+.tools .tool { flex: 1 1 0; min-width: 0; max-width: 104px; padding: 8px 4px; font-size: 12px; line-height: 1.2; text-align: center; }
+.tools .tool .badge { right: 6px; }
+.tool.guess-apply { color: var(--ok); background: color-mix(in srgb, var(--ok) 12%, transparent); }
+.tool.guess-apply .badge { background: var(--ok); color: #fff; }
+.tool.guess-discard { color: var(--wrong); background: color-mix(in srgb, var(--wrong) 10%, transparent); }
+#guess-start { color: var(--guess); }
+
+.setting small { display: block; font-size: 12px; font-weight: 400; margin-top: 2px; }
+.win-stats.two { grid-template-columns: repeat(2, 1fr); }
+.btn.danger-solid { background: var(--wrong); color: #fff; }
+.sheet.confirm p { margin: 0 0 8px; }
+
+.toast {
+  position: fixed; left: 50%; bottom: max(24px, env(safe-area-inset-bottom)); z-index: 40;
+  transform: translate(-50%, 10px); opacity: 0; transition: transform 0.25s, opacity 0.25s;
+  max-width: min(92vw, 420px); padding: 10px 16px; border-radius: 12px;
+  background: var(--ink); color: var(--bg); font-weight: 600; font-size: 14px; text-align: center;
+  box-shadow: 0 8px 30px rgb(0 0 0 / 0.25); pointer-events: none;
+}
+.toast.show { transform: translate(-50%, 0); opacity: 1; }
