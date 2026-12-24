@@ -17,6 +17,15 @@
     { "binding": "ADS_KV", "id": "50fcdbb0db3445d0b2b35620b2c4f929" }
   ],
 
+  // Co-op relay rooms: one per session key, holding only open WebSockets.
+  // SQLite-backed classes are the kind available on the Workers Free plan.
+  "durable_objects": {
+    "bindings": [{ "name": "COOP", "class_name": "CoopRoom" }]
+  },
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["CoopRoom"] }
+  ],
+
   // Variables set in the dashboard (ACCESS_TEAM_DOMAIN, ACCESS_AUD) survive deploys.
   "keep_vars": true,
 

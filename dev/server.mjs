@@ -11,6 +11,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { handle } from "../server/handler.js";
+import { RoomCore, KEY_RE, CLOSE } from "../server/coop.js";
+import { upgrade } from "./ws.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const args = process.argv.slice(2);
@@ -47,7 +49,21 @@ const MIME = {
   ".webmanifest": "application/manifest+json", ".jpg": "image/jpeg", ".webp": "image/webp",
 };
 
-http.createServer(async (req, res) => {
+// Co-op relay rooms, one per session key, with the same core as production.
+const rooms = new Map();
+function room(key) {
+  if (!rooms.has(key)) {
+    const sockets = new Set();
+    const state = {
+      acceptWebSocket(ws) { sockets.add(ws); },
+      getWebSockets() { return [...sockets].filter((ws) => ws.open); },
+    };
+    rooms.set(key, { state, core: new RoomCore(state), sockets });
+  }
+  return rooms.get(key);
+}
+
+const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://localhost:${PORT}`);
   try {
     if (url.pathname.startsWith("/api/") || url.pathname.startsWith("/media/")) {
@@ -72,4 +88,20 @@ http.createServer(async (req, res) => {
   } catch (e) {
     res.writeHead(500).end(String(e));
   }
-}).listen(PORT, () => console.log(`Dev server on http://localhost:${PORT}  (admin token: ${TOKEN})`));
+});
+
+server.on("upgrade", (req, socket) => {
+  const url = new URL(req.url, `http://localhost:${PORT}`);
+  const key = url.pathname.startsWith("/api/coop/") ? url.pathname.slice("/api/coop/".length) : "";
+  const role = url.searchParams.get("role");
+  if (!KEY_RE.test(key) || (role !== "host" && role !== "guest")) { socket.destroy(); return; }
+  upgrade(req, socket, (ws) => {
+    const r = room(key);
+    const err = r.core.accept(ws, role, key);
+    if (err) { ws.close(err, "rejected"); return; }
+    ws.onmessage = (text) => r.core.message(ws, text);
+    ws.onclose = () => { r.core.close(ws); r.sockets.delete(ws); };
+  });
+});
+
+server.listen(PORT, () => console.log(`Dev server on http://localhost:${PORT}  (admin token: ${TOKEN})`));

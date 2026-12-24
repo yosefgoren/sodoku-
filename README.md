@@ -63,6 +63,18 @@ Static files only, no build step and no backend: `index.html`, `src/` (plain JS 
 
 Run locally with any static server, e.g. `python3 -m http.server`.
 
+## Co-op
+
+A player can share the puzzle they're on ("Play together" in the game header). A friend who opens the link sees the same board live and can play on it. It stays the host's game: every change is applied by the host's app and saved there; the friend's own progress is never touched. The friend can play while the host has the game open, and sees "Host away" otherwise.
+
+- **Relay, not a game server.** `server/coop.js` is a stateless router: one room per session key (a Durable Object, available on the free plan) that holds only the open WebSockets and forwards messages between the host and guests. It stores nothing and never reads game data.
+- **Session key = hash of a host secret.** `key = base64url(SHA-256(secret))[:22]` (`src/coop-keys.js`). The link carries only the key; to register as host, a client must show the secret, so the room can verify the host without remembering anything. The host's app keeps the secret per puzzle, so sharing survives reloads and reconnects until "Stop sharing", which closes everyone and forgets the secret.
+- **Coherency.** The host keeps a version number that increases with every change. A guest sends actions (place, note, erase, guess, undo) naming the version it saw; the host applies one only if that is still the current version, otherwise it rejects it and sends the current board. Guests show changes only once the host confirms them.
+- **Presence.** Each player's selected cell is shown to the others, outlined in that player's color.
+- **Limits.** Up to 8 guests per game; message size and rate limits per connection.
+
+Local: `npm run dev` includes a WebSocket relay with the same room code. `test/coop-relay.test.mjs` covers the relay protocol.
+
 ## Fake ads
 
 Ads are ordinary HTML pages in `ads/<type>/`, shown full screen in an iframe with an "Ad" label and a skip countdown. **Which** ad shows **when** is set on the admin page (`/admin/`) and stored on Cloudflare, so it changes without touching code.

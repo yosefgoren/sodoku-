@@ -7,7 +7,7 @@
 //
 // Progress is in localStorage, which this file never touches.
 
-const VERSION = "v3";
+const VERSION = "v4";
 const CACHE = `sodoku-${VERSION}`;
 const NETWORK_TIMEOUT_MS = 3000;
 const PRECACHE = [
@@ -22,6 +22,8 @@ const PRECACHE = [
   "src/ad-overlay.js",
   "src/ad-registry.js",
   "src/ad-rules.js",
+  "src/coop.js",
+  "src/coop-keys.js",
   "icons/icon.svg",
   "icons/icon-192.png",
   "icons/icon-512.png",

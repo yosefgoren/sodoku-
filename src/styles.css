@@ -430,3 +430,42 @@ button, a, .cell { touch-action: manipulation; user-select: none; -webkit-user-s
   box-shadow: 0 8px 30px rgb(0 0 0 / 0.25); pointer-events: none;
 }
 .toast.show { transform: translate(-50%, 0); opacity: 1; }
+
+/* ---------- Co-op ---------- */
+.cell.other-sel::before {
+  content: ""; position: absolute; inset: 1px; border-radius: 5px; pointer-events: none; z-index: 1;
+  box-shadow: inset 0 0 0 3px var(--pc);
+}
+.coop-chip {
+  display: inline-block; margin-left: 6px; padding: 0 7px; border-radius: 8px;
+  font-size: 12px; font-weight: 700; vertical-align: 1px; color: #fff; background: var(--ok);
+}
+.coop-chip.away { background: var(--muted); }
+#share-btn.on { color: var(--ok); }
+.board-wrap { position: relative; }
+.coop-banner {
+  margin: 12px auto 0; width: min(100%, 520px);
+  padding: 10px 14px; border-radius: 12px; text-align: center; font-weight: 600; font-size: 14px;
+  background: color-mix(in srgb, var(--muted) 16%, var(--surface)); color: var(--ink);
+}
+.tools.blocked { opacity: 0.4; pointer-events: none; }
+
+.sheet.share h2 { margin-bottom: 6px; }
+.share-status { display: flex; align-items: center; gap: 8px; font-weight: 600; margin: 0 0 12px; }
+.share-status .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--muted); }
+.share-status.ok .dot { background: var(--ok); box-shadow: 0 0 0 4px color-mix(in srgb, var(--ok) 25%, transparent); }
+.share-link {
+  width: 100%; font: inherit; font-size: 14px; padding: 12px; border-radius: 10px;
+  border: 1.5px solid var(--line); background: var(--bg); color: var(--ink);
+}
+.share-actions { display: flex; gap: 8px; margin: 10px 0 4px; }
+.share-actions .btn { flex: 1; }
+
+.coop-wait { text-align: center; padding-top: 22vh; }
+.coop-wait p { font-weight: 600; margin: 18px 0 24px; }
+.spinner {
+  width: 40px; height: 40px; margin: 0 auto; border-radius: 50%;
+  border: 4px solid var(--surface-2); border-top-color: var(--accent); animation: spin 0.9s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+.pad-btn:disabled { opacity: 0.4; }
