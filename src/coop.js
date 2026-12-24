@@ -94,6 +94,10 @@ export function validAction(a) {
     case "place": case "guess": case "note": return cellOk && digitOk;
     case "erase": return cellOk;
     case "undo": return true;
+    case "link": {
+      const side = (x) => x && Number.isInteger(x.cell) && x.cell >= 0 && x.cell < 81 && Number.isInteger(x.digit) && x.digit >= 1 && x.digit <= 9;
+      return side(a.a) && side(a.b);
+    }
     default: return false;
   }
 }

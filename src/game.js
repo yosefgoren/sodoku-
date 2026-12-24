@@ -25,6 +25,7 @@ export const PEERS = UNITS_OF.map((units, i) => [...new Set(units.flat())].filte
 
 const toDigits = (s) => [...s].map((ch) => (ch === "." ? 0 : Number(ch)));
 
+const copyLink = (l) => ({ a: { ...l.a }, b: { ...l.b }, layer: l.layer ?? 0 });
 const digitsToString = (vals) => vals.map((v) => (v ? String(v) : ".")).join("");
 
 // A game in progress. `values` holds every cell, givens included.
@@ -38,6 +39,15 @@ const digitsToString = (vals) => vals.map((v) => (v ? String(v) : ".")).join("")
 // cell). Every edit lands in the top layer: owner[i] / noteOwner[i] record
 // which layer last set a cell's value / notes, which decides its color.
 // popGuess() restores the board exactly as it was before the top guess.
+//
+// Links: "at least one of these two placements is true", each side a
+// {cell, digit}. A side is ruled out when its cell holds another digit or its
+// digit is placed in the same row, column or box. Then the other side is
+// filled automatically, as if placed by hand at that moment (so mistakes
+// follow the usual layer rules), which can set off further links. A link
+// whose side comes true is done and removed; one with both sides ruled out is
+// "broken" (a contradiction) and stays until erased or undone. Links belong
+// to the layer they were made in.
 export class Game {
   constructor(entry, saved) {
     this.id = entry.id;
@@ -54,13 +64,14 @@ export class Game {
     this.noteOwner = saved?.noteOwner?.length === 81 ? [...saved.noteOwner] : new Array(81).fill(0);
     this.layers = (saved?.layers || []).map((l) => ({
       initiator: l.initiator || null,
-      snapshot: { values: toDigits(l.snapshot.values), notes: [...l.snapshot.notes], owner: [...l.snapshot.owner], noteOwner: [...l.snapshot.noteOwner] },
+      snapshot: { values: toDigits(l.snapshot.values), notes: [...l.snapshot.notes], owner: [...l.snapshot.owner], noteOwner: [...l.snapshot.noteOwner], links: (l.snapshot.links || []).map(copyLink) },
     }));
     this.history = saved?.history ? [...saved.history] : [];
+    this.links = (saved?.links || []).map(copyLink);
     // Saves from the old apply/discard guess mode become one layer without an initiator.
     if (!saved?.layers && saved?.guessBase?.values?.length === 81) {
       const base = toDigits(saved.guessBase.values);
-      this.layers = [{ initiator: null, snapshot: { values: base, notes: [...saved.guessBase.notes], owner: new Array(81).fill(0), noteOwner: new Array(81).fill(0) } }];
+      this.layers = [{ initiator: null, snapshot: { values: base, notes: [...saved.guessBase.notes], owner: new Array(81).fill(0), noteOwner: new Array(81).fill(0), links: [] } }];
       for (let i = 0; i < 81; i++) {
         if (this.values[i] !== base[i]) this.owner[i] = 1;
         if (this.notes[i] !== saved.guessBase.notes[i]) this.noteOwner[i] = 1;
@@ -85,7 +96,7 @@ export class Game {
     if (this.solved || this.isGiven(i) || this.values[i] !== 0) return { changed: false };
     this.layers.push({
       initiator: { cell: i, digit },
-      snapshot: { values: [...this.values], notes: [...this.notes], owner: [...this.owner], noteOwner: [...this.noteOwner] },
+      snapshot: { values: [...this.values], notes: [...this.notes], owner: [...this.owner], noteOwner: [...this.noteOwner], links: this.links.map(copyLink) },
     });
     this.history.push({ cell: i, digit, depth: this.depth, at: Date.now(), undone: false });
     const r = this.place(i, digit);
@@ -109,6 +120,7 @@ export class Game {
     this.notes = l.snapshot.notes;
     this.owner = l.snapshot.owner;
     this.noteOwner = l.snapshot.noteOwner;
+    this.links = l.snapshot.links || [];
     if (l.initiator) {
       const h = [...this.history].reverse().find((e) => !e.undone && e.cell === l.initiator.cell && e.digit === l.initiator.digit);
       if (h) { h.undone = true; h.undoneAt = Date.now(); }
@@ -142,7 +154,26 @@ export class Game {
   }
 
   // Places a digit. Returns what happened, so the UI can react.
+  // Places a digit, then lets links react. Returns what happened, so the UI
+  // can react; autoFilled lists placements made by links ({cell, digit, mistake}).
   place(i, digit) {
+    const r = this._place(i, digit);
+    if (!r.changed) return r;
+    const autoFilled = this._resolveLinks();
+    return this._finish({ ...r, autoFilled });
+  }
+
+  // Recomputes the board-wide parts of a result after links have filled cells.
+  _finish(r) {
+    this.solved = this.values.every((v, j) => v === this.solution[j]);
+    if (this.solved) {
+      this.solvedAt = this.solvedAt || Date.now();
+      this.layers = []; // a solved board keeps whatever was guessed (and its colors)
+    }
+    return { ...r, solved: this.solved, full: this.isFull() };
+  }
+
+  _place(i, digit) {
     if (this.solved || this.isLocked(i)) return { changed: false };
     if (this.values[i] === digit) return { changed: false };
     this.values[i] = digit;
@@ -161,15 +192,63 @@ export class Game {
     }
     const completedUnits = UNITS_OF[i].filter((u) => this.unitComplete(u));
     const digitDone = this.placedCount(digit) === 9;
-    this.solved = this.values.every((v, j) => v === this.solution[j]);
-    if (this.solved) {
-      this.solvedAt = Date.now();
-      this.layers = []; // a solved board keeps whatever was guessed (and its colors)
+    return { changed: true, correct: !wrong, mistake: counted, clearedNotes, completedUnits, digitDone };
+  }
+
+  // ----- Links -----
+  // "satisfied", "ruled-out" or "open" for one side of a link.
+  sideState({ cell, digit }) {
+    const v = this.values[cell];
+    if (v === digit) return "satisfied";
+    if (v !== 0) return "ruled-out";
+    return PEERS[cell].some((j) => this.values[j] === digit) ? "ruled-out" : "open";
+  }
+  isBroken(link) { return this.sideState(link.a) === "ruled-out" && this.sideState(link.b) === "ruled-out"; }
+
+  // Adds a link between two placements. Both cells must be empty.
+  addLink(a, b) {
+    if (this.solved) return { changed: false, reason: "solved" };
+    if (a.cell === b.cell && a.digit === b.digit) return { changed: false, reason: "same" };
+    for (const s of [a, b]) {
+      if (this.isGiven(s.cell) || this.values[s.cell] !== 0) return { changed: false, reason: "filled" };
     }
-    return {
-      changed: true, correct: !wrong, mistake: counted, clearedNotes, completedUnits, digitDone,
-      solved: this.solved, full: this.isFull(),
-    };
+    const key = (l) => [`${l.a.cell}:${l.a.digit}`, `${l.b.cell}:${l.b.digit}`].sort().join("|");
+    const k = key({ a, b });
+    if (this.links.some((l) => key(l) === k)) return { changed: false, reason: "exists" };
+    this.links.push({ a: { ...a }, b: { ...b }, layer: this.depth });
+    // A side may already be ruled out, in which case its partner fills right away.
+    const autoFilled = this._resolveLinks();
+    return this._finish({ changed: true, linked: true, autoFilled });
+  }
+
+  removeLinksAt(cell) {
+    const before = this.links.length;
+    this.links = this.links.filter((l) => l.a.cell !== cell && l.b.cell !== cell);
+    return this.links.length !== before;
+  }
+
+  // Applies links until nothing changes: drops satisfied ones and fills the
+  // partner of any ruled-out side. Returns the placements it made.
+  _resolveLinks() {
+    const filled = [];
+    for (let guard = 0; guard < 200; guard++) {
+      let acted = false;
+      this.links = this.links.filter((l) => this.sideState(l.a) !== "satisfied" && this.sideState(l.b) !== "satisfied");
+      for (const l of this.links) {
+        const sa = this.sideState(l.a), sb = this.sideState(l.b);
+        const target = sa === "ruled-out" && sb === "open" ? l.b : sb === "ruled-out" && sa === "open" ? l.a : null;
+        if (!target) continue;
+        const r = this._place(target.cell, target.digit);
+        if (r.changed) {
+          filled.push({ cell: target.cell, digit: target.digit, mistake: r.mistake, completedUnits: r.completedUnits, digitDone: r.digitDone });
+          acted = true;
+          break; // the board changed: look at every link again
+        }
+      }
+      if (!acted) break;
+    }
+    this.links = this.links.filter((l) => this.sideState(l.a) !== "satisfied" && this.sideState(l.b) !== "satisfied");
+    return filled;
   }
 
   toggleNote(i, digit) {
@@ -183,8 +262,11 @@ export class Game {
   erase(i) {
     if (this.solved || this.isLocked(i)) return false;
     if (this.values[i] !== 0) { this.values[i] = 0; this.owner[i] = this.depth; return true; }
-    if (this.notes[i]) { this.notes[i] = 0; this.noteOwner[i] = this.depth; return true; }
-    return false;
+    // An empty cell: clear its notes and any links touching it.
+    const hadNotes = this.notes[i] !== 0;
+    if (hadNotes) { this.notes[i] = 0; this.noteOwner[i] = this.depth; }
+    const hadLinks = this.removeLinksAt(i);
+    return hadNotes || hadLinks;
   }
 
   toJSON() {
@@ -200,9 +282,10 @@ export class Game {
       noteOwner: [...this.noteOwner],
       layers: this.layers.map((l) => ({
         initiator: l.initiator,
-        snapshot: { values: digitsToString(l.snapshot.values), notes: [...l.snapshot.notes], owner: [...l.snapshot.owner], noteOwner: [...l.snapshot.noteOwner] },
+        snapshot: { values: digitsToString(l.snapshot.values), notes: [...l.snapshot.notes], owner: [...l.snapshot.owner], noteOwner: [...l.snapshot.noteOwner], links: l.snapshot.links.map(copyLink) },
       })),
       history: this.history.map((h) => ({ ...h })),
+      links: this.links.map(copyLink),
       updatedAt: Date.now(),
     };
   }

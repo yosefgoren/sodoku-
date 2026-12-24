@@ -469,3 +469,23 @@ button, a, .cell { touch-action: manipulation; user-select: none; -webkit-user-s
 }
 @keyframes spin { to { transform: rotate(360deg); } }
 .pad-btn:disabled { opacity: 0.4; }
+
+/* ---------- Links ---------- */
+.board { position: relative; touch-action: none; -webkit-touch-callout: none; }
+.links-layer { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; z-index: 2; }
+.lc-base { --lc: var(--accent); }
+.link line { stroke: var(--lc); stroke-width: 1.6; stroke-opacity: 0.45; stroke-linecap: round; }
+.link-side circle { fill: var(--surface); stroke: var(--lc); stroke-width: 1.4; stroke-opacity: 0.8; }
+.link-side text { fill: var(--lc); font-weight: 700; text-anchor: middle; dominant-baseline: central; font-family: inherit; }
+.link.broken line { stroke: var(--wrong); stroke-opacity: 0.8; stroke-dasharray: 4 3; }
+.link.broken .link-side circle { stroke: var(--wrong); }
+.link.broken .link-side text { fill: var(--wrong); }
+.link.pending .link-side circle { animation: link-pulse 1s ease-in-out infinite; }
+.link.dragging line { stroke-opacity: 0.8; stroke-width: 2; stroke-dasharray: 5 4; }
+@keyframes link-pulse { 50% { stroke-width: 3; } }
+.tool.link-btn.on { color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.tool.link-btn.on .badge { background: var(--accent); color: #fff; }
+.pad.link-mode .pad-btn { box-shadow: 0 0 0 2px var(--accent), var(--shadow); }
+.cell.link-fill { animation: link-fill 0.7s ease-out backwards; animation-delay: var(--delay, 0ms); }
+.cell.link-fill .digit { animation: pop 0.35s ease-out backwards; animation-delay: var(--delay, 0ms); }
+@keyframes link-fill { 0% { background: var(--surface); } 30% { background: color-mix(in srgb, var(--accent) 45%, var(--surface)); } }

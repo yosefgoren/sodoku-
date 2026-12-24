@@ -26,6 +26,7 @@ const ICONS = {
   x: icon('<path d="M18 6L6 18M6 6l12 12"/>', 'stroke-width="2.5"'),
   undo: icon('<path d="M9 14L4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/>'),
   share: icon('<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><circle cx="17.5" cy="9" r="2.5"/><path d="M16.5 14.2A5 5 0 0 1 22 19"/>'),
+  link: icon('<path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/>'),
   copy: icon('<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/>'),
   history: icon('<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/>'),
 };
@@ -310,6 +311,9 @@ async function gameView(id, remote = null) {
   let hosting = null;      // host: { session, link, guests:Set, connected }
   let notesMode = false;
   let guessMode = false; // one-shot: the next digit starts a new guess layer
+  let linkMode = false;  // one-shot: the next two cell+digit picks make a link
+  let linkFirst = null;  // first side picked in link mode: {cell, digit}
+  let drag = null;       // a hold-and-drag simple link in progress
   let selected = game.solved ? -1 : firstOpenCell();
   let moveCount = 0;
   let alive = true;
@@ -342,13 +346,14 @@ async function gameView(id, remote = null) {
           <button class="icon-btn" id="restart" aria-label="Restart puzzle">${ICONS.restart}</button>`}
         </div>
       </header>
-      <div class="board-wrap"><div class="board" id="board" role="grid">${cellHtml}</div></div>
+      <div class="board-wrap"><div class="board" id="board" role="grid">${cellHtml}<svg class="links-layer" id="links-layer" aria-hidden="true"></svg></div></div>
       <div class="coop-banner" id="coop-banner" hidden></div>
       <div class="tools">
         <button class="tool" id="notes-btn" aria-pressed="false">${ICONS.pencil}<span>Notes</span><span class="badge">Off</span></button>
         <button class="tool" id="erase-btn">${ICONS.eraser}<span>Erase</span></button>
         <button class="tool guess-btn" id="guess-btn" aria-pressed="false">${ICONS.guess}<span>Guess</span><span class="badge">Off</span></button>
         <button class="tool undo-guess" id="undo-guess" hidden>${ICONS.undo}<span>Undo guess</span><span class="badge" id="depth-badge"></span></button>
+        <button class="tool link-btn" id="link-btn" aria-pressed="false">${ICONS.link}<span>Link</span><span class="badge">Off</span></button>
       </div>
       <div class="pad" id="pad">${padHtml}</div>
       <div class="solved-bar" id="solved-bar" hidden>
@@ -358,13 +363,15 @@ async function gameView(id, remote = null) {
     </div>`;
 
   const board = document.getElementById("board");
-  const cells = [...board.children];
+  const cells = [...board.querySelectorAll(".cell")];
+  const linksLayer = document.getElementById("links-layer");
   const padBtns = [...document.querySelectorAll(".pad-btn")];
   const timerEl = document.getElementById("timer");
   const mistakesEl = document.getElementById("mistakes");
   const notesBtn = document.getElementById("notes-btn");
 
   function render() {
+    if (!alive) return; // a timer from a screen that has been left must not touch the new one
     const sel = selected;
     const selVal = sel >= 0 ? game.values[sel] : 0;
     const peerSet = sel >= 0 ? new Set(PEERS[sel]) : new Set();
@@ -441,7 +448,12 @@ async function gameView(id, remote = null) {
     board.className = `board ${depth ? `guessing ${topLc}` : ""}`;
     document.getElementById("history-btn").hidden = game.history.length === 0;
     const pad = document.querySelector(".pad");
-    pad.className = `pad ${notesMode ? "notes-mode" : ""} ${guessMode ? `guess-mode ${layerClass(depth + 1)}` : ""}`;
+    pad.className = `pad ${notesMode ? "notes-mode" : ""} ${guessMode ? `guess-mode ${layerClass(depth + 1)}` : ""} ${linkMode ? "link-mode" : ""}`;
+    const linkBtn = document.getElementById("link-btn");
+    linkBtn.classList.toggle("on", linkMode);
+    linkBtn.setAttribute("aria-pressed", String(linkMode));
+    linkBtn.querySelector(".badge").textContent = linkMode ? (linkFirst ? "2nd" : "On") : "Off";
+    drawLinks();
     notesBtn.classList.toggle("on", notesMode);
     notesBtn.setAttribute("aria-pressed", String(notesMode));
     notesBtn.querySelector(".badge").textContent = notesMode ? "On" : "Off";
@@ -480,6 +492,38 @@ async function gameView(id, remote = null) {
     updateShareSheet();
   }
 
+  // ----- Links overlay -----
+  // Each side is a small number in its digit's note position; a thin line joins them.
+  function sidePos({ cell, digit }) {
+    const el = cells[cell];
+    const r = Math.floor((digit - 1) / 3), c = (digit - 1) % 3;
+    return { x: el.offsetLeft + el.offsetWidth * ((c + 0.5) / 3), y: el.offsetTop + el.offsetHeight * ((r + 0.5) / 3), w: el.offsetWidth };
+  }
+  function sideMarkup(p, digit, extra = "") {
+    const rad = p.w * 0.17;
+    return `<g class="link-side ${extra}"><circle cx="${p.x}" cy="${p.y}" r="${rad}"/><text x="${p.x}" y="${p.y}" font-size="${p.w * 0.26}">${digit}</text></g>`;
+  }
+  function drawLinks() {
+    if (!alive) return;
+    let h = "";
+    for (const l of game.links) {
+      const a = sidePos(l.a), b = sidePos(l.b);
+      const cls = `${layerClass(l.layer) || "lc-base"} ${game.isBroken(l) ? "broken" : ""}`;
+      h += `<g class="link ${cls}"><line x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}"/>${sideMarkup(a, l.a.digit)}${sideMarkup(b, l.b.digit)}</g>`;
+    }
+    const pendingLc = layerClass(game.depth) || "lc-base";
+    if (linkFirst) h += `<g class="link pending ${pendingLc}">${sideMarkup(sidePos(linkFirst), linkFirst.digit)}</g>`;
+    if (drag?.active) {
+      const from = sidePos({ cell: drag.start, digit: drag.digit || 5 });
+      const to = drag.target >= 0 && drag.digit ? sidePos({ cell: drag.target, digit: drag.digit }) : { x: drag.x, y: drag.y, w: from.w };
+      const bad = drag.target >= 0 && (drag.target === drag.start || !linkable(drag.target));
+      h += `<g class="link dragging ${pendingLc} ${bad || !drag.digit ? "broken" : ""}"><line x1="${from.x}" y1="${from.y}" x2="${to.x}" y2="${to.y}"/>`
+        + (drag.digit ? sideMarkup(from, drag.digit) + (drag.target >= 0 && !bad ? sideMarkup(to, drag.digit) : "") : "") + `</g>`;
+    }
+    linksLayer.innerHTML = h;
+  }
+  const linkable = (i) => !game.isGiven(i) && game.values[i] === 0;
+
   // One-shot CSS animation on a cell, with an optional delay.
   function animate(i, name, delayMs = 0) {
     const el = cells[i];
@@ -497,6 +541,24 @@ async function gameView(id, remote = null) {
 
   function input(digit) {
     if (selected < 0 || game.solved || blocked()) return;
+    if (linkMode) {
+      if (!linkable(selected)) {
+        toast("Links go in empty cells.");
+        animate(selected, "shake");
+        return;
+      }
+      if (!linkFirst) {
+        linkFirst = { cell: selected, digit };
+        toast("Now pick the other cell and number.");
+        render();
+        return;
+      }
+      const a = linkFirst;
+      linkFirst = null;
+      linkMode = false; // one-shot
+      if (a.cell === selected && a.digit === digit) { render(); return; }
+      return perform({ type: "link", a, b: { cell: selected, digit } });
+    }
     if (guessMode) {
       if (game.isGiven(selected) || game.values[selected] !== 0) {
         toast("A guess starts in an empty cell. Pick one, then a number.");
@@ -532,10 +594,18 @@ async function gameView(id, remote = null) {
         return { changed: game.toggleNote(a.cell, a.digit) };
       case "erase": return { changed: game.erase(a.cell) };
       case "undo": return { changed: game.popGuess() };
+      case "link": {
+        const r = game.addLink(a.a, a.b);
+        return { changed: r.changed, r, reason: r.reason };
+      }
     }
     return { changed: false };
   }
-  const slim = (r) => r && { mistake: r.mistake, solved: r.solved, full: r.full, digitDone: r.digitDone, completedUnits: r.completedUnits };
+  const slim = (r) => r && {
+    mistake: r.mistake, solved: r.solved, full: r.full, digitDone: r.digitDone, completedUnits: r.completedUnits,
+    linked: r.linked, autoFilled: r.autoFilled,
+  };
+  const LINK_REASONS = { filled: "Links go in empty cells.", exists: "That link is already there.", same: "Pick two different spots for a link." };
 
   // Every change goes through here. Solo and host apply it; a guest sends it
   // to the host, naming the version it saw, and waits for the answer.
@@ -547,7 +617,7 @@ async function gameView(id, remote = null) {
       return;
     }
     const res = applyAction(action);
-    if (!res.changed) return;
+    if (!res.changed) { if (LINK_REASONS[res.reason]) toast(LINK_REASONS[res.reason]); return; }
     touched = true;
     version++;
     const fx = { by: me(), action, r: slim(res.r) };
@@ -562,7 +632,21 @@ async function gameView(id, remote = null) {
     const mine = fx.by === me();
     render();
     if (!r) return;
-    const at = a.cell;
+    const at = a.cell ?? a.a?.cell ?? 40;
+    // Placements made by links ripple in one after another.
+    const auto = r.autoFilled || [];
+    auto.forEach((f, k) => {
+      animate(f.cell, f.mistake ? "shake" : "link-fill", 150 + k * 140);
+      for (const unit of f.completedUnits || []) for (const j of unit) animate(j, "flash", 150 + k * 140 + dist(j, f.cell) * 45);
+    });
+    if (mine && auto.length) {
+      toast(auto.length === 1 ? `A link filled the ${auto[0].digit} in ${cellName(auto[0].cell)}.` : `Links filled ${auto.length} numbers.`);
+      if (auto.some((f) => f.mistake)) navigator.vibrate?.(60);
+    }
+    if (a.type === "link" && !r.solved) {
+      if (mine && auto.length === 0 && r.full) toast("The board is full, but it isn't solved yet.");
+      return;
+    }
     if (r.mistake) {
       animate(at, "shake");
       if (mine) {
@@ -585,7 +669,7 @@ async function gameView(id, remote = null) {
         for (const j of unit) animate(j, "flash", dist(j, at) * 45);
       }
       if (mine && r.completedUnits?.length) navigator.vibrate?.(25);
-      if (r.digitDone) {
+      if (r.digitDone && a.digit) {
         const btn = padBtns[a.digit - 1];
         btn.classList.add("celebrate");
         btn.addEventListener("animationend", () => btn.classList.remove("celebrate"), { once: true });
@@ -606,23 +690,83 @@ async function gameView(id, remote = null) {
     sendPresence();
   }
 
+  // A tap selects. Holding a cell (0.3 s) and dragging to another makes a
+  // simple link with the number highlighted when the hold started.
+  const HOLD_MS = 300;
+  const cellAt = (x, y) => {
+    const el = document.elementFromPoint(x, y)?.closest?.(".cell");
+    return el && board.contains(el) ? Number(el.dataset.i) : -1;
+  };
   board.addEventListener("pointerdown", (e) => {
     const c = e.target.closest(".cell");
-    if (c) select(Number(c.dataset.i));
+    if (!c) return;
+    const i = Number(c.dataset.i);
+    const digit = selected >= 0 ? game.values[selected] : 0; // the highlighted number
+    select(i);
+    if (game.solved || blocked()) return;
+    clearTimeout(drag?.timer);
+    drag = { start: i, digit, x0: e.clientX, y0: e.clientY, id: e.pointerId, active: false, target: -1 };
+    try { board.setPointerCapture(e.pointerId); } catch {}
+    drag.timer = setTimeout(() => {
+      if (!alive || !drag || drag.active) return;
+      drag.active = true;
+      navigator.vibrate?.(15);
+      const r = board.getBoundingClientRect();
+      drag.x = e.clientX - r.left - board.clientLeft;
+      drag.y = e.clientY - r.top - board.clientTop;
+      render();
+    }, HOLD_MS);
   });
+  board.addEventListener("pointermove", (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    if (!drag.active) {
+      if (Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0) > 10) { clearTimeout(drag.timer); drag = null; }
+      return;
+    }
+    const r = board.getBoundingClientRect();
+    drag.x = e.clientX - r.left - board.clientLeft;
+    drag.y = e.clientY - r.top - board.clientTop;
+    drag.target = cellAt(e.clientX, e.clientY);
+    drawLinks();
+  });
+  board.addEventListener("pointerup", (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    const d = drag;
+    clearTimeout(d.timer);
+    drag = null;
+    if (!d.active) return;
+    const target = cellAt(e.clientX, e.clientY);
+    if (target < 0 || target === d.start) { select(d.start); return; } // released where it started: just a long tap
+    render();
+    if (!d.digit) return toast("Tap a cell showing the number you want to link, then hold and drag.");
+    if (!linkable(d.start) || !linkable(target)) return toast("Links go in empty cells.");
+    perform({ type: "link", a: { cell: d.start, digit: d.digit }, b: { cell: target, digit: d.digit } });
+  });
+  board.addEventListener("pointercancel", () => { clearTimeout(drag?.timer); drag = null; drawLinks(); });
+  board.addEventListener("contextmenu", (e) => e.preventDefault());
+  const onResize = () => drawLinks();
+  window.addEventListener("resize", onResize);
   document.getElementById("pad").addEventListener("click", (e) => {
     const b = e.target.closest(".pad-btn");
     if (b) input(Number(b.dataset.d));
   });
-  notesBtn.onclick = () => { notesMode = !notesMode; if (notesMode) guessMode = false; render(); };
+  function setMode(m) {
+    // Notes, Guess and Link are mutually exclusive qualifiers.
+    notesMode = m === "notes" ? !notesMode : false;
+    guessMode = m === "guess" ? !guessMode : false;
+    const wasLink = linkMode;
+    linkMode = m === "link" ? !linkMode : false;
+    if (!linkMode || !wasLink) linkFirst = null;
+    render();
+  }
+  notesBtn.onclick = () => setMode("notes");
+  document.getElementById("link-btn").onclick = () => { if (!game.solved) setMode("link"); };
 
   // ----- Guessing -----
   const cellName = (i) => `row ${rowOf(i) + 1}, column ${colOf(i) + 1}`;
   function toggleGuessMode() {
     if (game.solved) return;
-    guessMode = !guessMode;
-    if (guessMode) notesMode = false;
-    render();
+    setMode("guess");
   }
   async function undoGuess() {
     if (!game.depth) return;
@@ -686,7 +830,8 @@ async function gameView(id, remote = null) {
     const k = e.key;
     if (/^[1-9]$/.test(k)) { input(Number(k)); e.preventDefault(); }
     else if (k === "Backspace" || k === "Delete" || k === "0") { erase(); e.preventDefault(); }
-    else if (k === "n" || k === "N") { notesMode = !notesMode; if (notesMode) guessMode = false; render(); }
+    else if (k === "n" || k === "N") { setMode("notes"); }
+    else if (k === "l" || k === "L") { if (!game.solved) setMode("link"); }
     else if (k === "g" || k === "G") { toggleGuessMode(); }
     else if (k.startsWith("Arrow")) {
       if (selected < 0) selected = 0;
@@ -946,10 +1091,12 @@ async function gameView(id, remote = null) {
     hosting?.link.close(); // just "away": the link keeps working when the game is opened again
     remote?.link.close();
     clearTimeout(pending);
+    clearTimeout(drag?.timer);
     tick();
     save();
     clearInterval(interval);
     document.removeEventListener("keydown", onKey);
+    window.removeEventListener("resize", onResize);
     document.removeEventListener("visibilitychange", onVisibility);
     window.removeEventListener("pagehide", save);
     document.querySelectorAll(".overlay").forEach((o) => o.remove());
