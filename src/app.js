@@ -229,11 +229,6 @@ function openSettings(onClose) {
         ${[1, 7, 4].map((d) => `<span class="preview mine">${d}</span>`).join("")}
       </div>
       <label class="setting toggle">
-        <span>Show mistakes<small class="muted">Mark wrong numbers in red and count them</small></span>
-        <input type="checkbox" id="mistakes-setting" ${settings.showMistakes ? "checked" : ""}>
-        <span class="switch"></span>
-      </label>
-      <label class="setting toggle">
         <span>Highlight matching numbers</span>
         <input type="checkbox" id="hl" ${settings.highlightSame ? "checked" : ""}>
         <span class="switch"></span>
@@ -265,10 +260,6 @@ function openSettings(onClose) {
     saveSettings(settings);
     applySettings();
   };
-  dlg.querySelector("#mistakes-setting").onchange = (e) => {
-    settings.showMistakes = e.target.checked;
-    saveSettings(settings);
-  };
   // Clears only the offline cache (never progress, which lives in localStorage) and reloads.
   dlg.querySelector("#update").onclick = async (e) => {
     e.currentTarget.textContent = "Updating…";
@@ -299,7 +290,7 @@ async function gameView(id) {
   if (index < 0) { location.hash = "#/"; return; }
   const entry = list[index];
   const saved = loadGame(entry);
-  const game = new Game(entry, saved, { checkMistakes: !!settings.showMistakes });
+  const game = new Game(entry, saved);
   let touched = !!saved;
   let notesMode = false;
   let guessMode = false; // one-shot: the next digit starts a new guess layer
@@ -327,7 +318,7 @@ async function gameView(id) {
         <a class="icon-btn" href="#/level/${level.name}" aria-label="Back">${ICONS.back}</a>
         <div class="game-title">
           <strong>${level.label} #${index + 1}</strong>
-          <span class="muted"><span id="timer">${formatTime(game.elapsedMs)}</span>${game.checkMistakes ? ` · <span id="mistakes"></span>` : ""}<span class="depth-chip" id="depth-chip" hidden></span></span>
+          <span class="muted"><span id="timer">${formatTime(game.elapsedMs)}</span> · <span id="mistakes"></span><span class="depth-chip" id="depth-chip" hidden></span></span>
         </div>
         <div class="topbar-actions">
           <button class="icon-btn small" id="history-btn" aria-label="Guess history" hidden>${ICONS.history}</button>
@@ -399,20 +390,17 @@ async function gameView(id) {
       const left = Math.max(0, 9 - game.placedCount(d));
       b.querySelector(".pad-left").textContent = left || "";
       b.classList.toggle("done", left === 0);
-      // With mistakes hidden, a "done" digit may include wrong ones, so keep it tappable.
-      b.classList.toggle("soft", left === 0 && !game.checkMistakes);
+      // A "done" digit may include wrong ones, so it stays tappable.
+      b.classList.toggle("soft", left === 0);
       b.disabled = game.solved;
     }
     if (mistakesEl) {
       mistakesEl.textContent = game.mistakes === 1 ? "1 mistake" : `${game.mistakes} mistakes`;
       mistakesEl.classList.toggle("has", game.mistakes > 0);
     }
-    // Guessing gives away nothing only when mistakes are hidden, so the Guess
-    // button is offered only then. Undo stays available for existing layers.
     const depth = game.depth;
     const topLc = layerClass(depth);
     const guessBtn = document.getElementById("guess-btn");
-    guessBtn.hidden = game.checkMistakes;
     guessBtn.classList.toggle("on", guessMode);
     guessBtn.setAttribute("aria-pressed", String(guessMode));
     guessBtn.querySelector(".badge").textContent = guessMode ? "On" : "Off";
@@ -483,9 +471,10 @@ async function gameView(id) {
 
   function afterPlace(r, digit) {
     render();
-    if (game.checkMistakes && !r.correct) {
+    if (r.mistake) {
       animate(selected, "shake");
       navigator.vibrate?.(60);
+      if (r.full) toast("The board is full, but it isn't solved yet.");
     } else if (r.solved) {
       tick();
       const origin = selected;
@@ -542,7 +531,7 @@ async function gameView(id) {
   // ----- Guessing -----
   const cellName = (i) => `row ${rowOf(i) + 1}, column ${colOf(i) + 1}`;
   function toggleGuessMode() {
-    if (game.checkMistakes || game.solved) return;
+    if (game.solved) return;
     guessMode = !guessMode;
     if (guessMode) notesMode = false;
     render();
@@ -590,6 +579,9 @@ async function gameView(id) {
   document.getElementById("history-btn").onclick = showHistory;
   document.getElementById("erase-btn").onclick = erase;
   const restart = () => {
+    // Leaving the screen saves the game, so stop that first or the deleted
+    // progress gets written straight back.
+    touched = false;
     deleteGame(game.id);
     route();
   };
@@ -651,9 +643,9 @@ async function gameView(id) {
         <div class="win-badge">${ICONS.check}</div>
         <h2>Solved!</h2>
         <p class="muted">${level.label} #${index + 1}</p>
-        <div class="win-stats ${game.checkMistakes ? "" : "two"}">
+        <div class="win-stats">
           <div><strong>${formatTime(game.elapsedMs)}</strong><span class="muted">${isBest ? "New best!" : "Time"}</span></div>
-          ${game.checkMistakes ? `<div><strong>${game.mistakes}</strong><span class="muted">${game.mistakes === 1 ? "Mistake" : "Mistakes"}</span></div>` : ""}
+          <div><strong>${game.mistakes}</strong><span class="muted">${game.mistakes === 1 ? "Mistake" : "Mistakes"}</span></div>
           <div><strong>${s.solved}/${s.count}</strong><span class="muted">Solved</span></div>
         </div>
         ${nextIdx !== undefined ? `<a class="btn primary wide" href="#/play/${list[nextIdx].id}">Next puzzle</a>` : ""}

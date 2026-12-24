@@ -29,10 +29,9 @@ const digitsToString = (vals) => vals.map((v) => (v ? String(v) : ".")).join("")
 
 // A game in progress. `values` holds every cell, givens included.
 //
-// checkMistakes (a setting, off by default) decides whether the game reveals
-// right and wrong: with it on, wrong digits count as mistakes and correct
-// digits lock in place; with it off, nothing about the solution leaks until
-// the board is solved.
+// Mistakes: a wrong digit placed in the player's own layer (layer 0) shows red
+// and counts. Inside guess layers nothing is checked, so a guess and what
+// follows from it never reveal whether it was right. Nothing locks.
 //
 // Guessing is a stack of layers. Layer 0 is the player's own solving; each
 // guess pushes a layer, started by its "initiator" (one digit in one empty
@@ -40,7 +39,7 @@ const digitsToString = (vals) => vals.map((v) => (v ? String(v) : ".")).join("")
 // which layer last set a cell's value / notes, which decides its color.
 // popGuess() restores the board exactly as it was before the top guess.
 export class Game {
-  constructor(entry, saved, { checkMistakes = false } = {}) {
+  constructor(entry, saved) {
     this.id = entry.id;
     this.puzzle = entry.puzzle;
     this.givens = toDigits(entry.puzzle);
@@ -51,7 +50,6 @@ export class Game {
     this.elapsedMs = saved?.elapsedMs ?? 0;
     this.solved = saved?.solved ?? false;
     this.solvedAt = saved?.solvedAt ?? null;
-    this.checkMistakes = checkMistakes;
     this.owner = saved?.owner?.length === 81 ? [...saved.owner] : new Array(81).fill(0);
     this.noteOwner = saved?.noteOwner?.length === 81 ? [...saved.noteOwner] : new Array(81).fill(0);
     this.layers = (saved?.layers || []).map((l) => ({
@@ -73,10 +71,10 @@ export class Game {
   isGiven(i) { return this.givens[i] !== 0; }
   isCorrect(i) { return this.values[i] !== 0 && this.values[i] === this.solution[i]; }
   isWrong(i) { return this.values[i] !== 0 && this.values[i] !== this.solution[i]; }
-  // Shown as wrong only when mistakes are checked.
-  showsWrong(i) { return this.checkMistakes && this.isWrong(i); }
-  // Givens can't change; correct digits also lock, but only when mistakes are checked.
-  isLocked(i) { return this.isGiven(i) || (this.checkMistakes && this.isCorrect(i)); }
+  // Wrong digits show only if placed in the player's own layer, not in a guess.
+  showsWrong(i) { return this.owner[i] === 0 && this.isWrong(i); }
+  // Only givens are fixed.
+  isLocked(i) { return this.isGiven(i); }
 
   // ----- Guessing -----
   get depth() { return this.layers.length; }
@@ -118,13 +116,10 @@ export class Game {
     return true;
   }
 
-  // How many of `digit` count as placed for the number pad: correct ones when
-  // mistakes are checked, otherwise every one on the board.
+  // How many of `digit` are on the board (for the number pad).
   placedCount(digit) {
     let n = 0;
-    for (let i = 0; i < 81; i++) {
-      if (this.values[i] === digit && (!this.checkMistakes || this.solution[i] === digit)) n++;
-    }
+    for (let i = 0; i < 81; i++) if (this.values[i] === digit) n++;
     return n;
   }
 
@@ -141,10 +136,8 @@ export class Game {
 
   isFull() { return this.values.every((v) => v !== 0); }
 
-  // A unit counts as complete when it holds nine different digits (all
-  // correct, when mistakes are checked).
+  // A unit counts as complete when it holds nine different digits.
   unitComplete(unit) {
-    if (this.checkMistakes) return unit.every((j) => this.isCorrect(j));
     return new Set(unit.map((j) => this.values[j]).filter(Boolean)).size === 9;
   }
 
@@ -155,10 +148,9 @@ export class Game {
     this.values[i] = digit;
     this.owner[i] = this.depth;
     const wrong = digit !== this.solution[i];
-    if (this.checkMistakes && wrong) {
-      this.mistakes++;
-      return { changed: true, correct: false };
-    }
+    // Mistakes count only in the player's own layer.
+    const counted = wrong && this.depth === 0;
+    if (counted) this.mistakes++;
     // Clear this digit from notes in the same row, column and box.
     this.notes[i] = 0;
     this.noteOwner[i] = this.depth;
@@ -175,7 +167,7 @@ export class Game {
       this.layers = []; // a solved board keeps whatever was guessed (and its colors)
     }
     return {
-      changed: true, correct: !wrong, clearedNotes, completedUnits, digitDone,
+      changed: true, correct: !wrong, mistake: counted, clearedNotes, completedUnits, digitDone,
       solved: this.solved, full: this.isFull(),
     };
   }

@@ -8,38 +8,49 @@ const empties = [...entry.puzzle].map((ch, i) => (ch === "." ? i : -1)).filter((
 const sol = (i) => Number(entry.solution[i]);
 const wrongFor = (i) => (sol(i) % 9) + 1;
 
-test("mistakes off: wrong digits are not flagged, counted or locked", () => {
+test("own layer: wrong digits show and count; nothing locks", () => {
   const g = new Game(entry, null);
   const i = empties[0];
   const r = g.place(i, wrongFor(i));
-  assert.equal(r.changed, true);
-  assert.equal(g.mistakes, 0);
-  assert.equal(g.showsWrong(i), false);
-  // a correct digit doesn't lock either, so nothing reveals it
-  g.place(i, sol(i));
-  assert.equal(g.isLocked(i), false);
-  assert.equal(g.erase(i), true);
-});
-
-test("mistakes on: wrong digits count and correct ones lock", () => {
-  const g = new Game(entry, null, { checkMistakes: true });
-  const i = empties[0];
-  assert.equal(g.place(i, wrongFor(i)).correct, false);
+  assert.equal(r.mistake, true);
   assert.equal(g.mistakes, 1);
   assert.equal(g.showsWrong(i), true);
   g.place(i, sol(i));
-  assert.equal(g.isLocked(i), true);
+  assert.equal(g.showsWrong(i), false);
+  assert.equal(g.isLocked(i), false); // correct digits don't lock
+  assert.equal(g.erase(i), true);
+  assert.equal(g.mistakes, 1);        // a mistake stays counted
 });
 
-test("number pad counts placed digits, not correct ones, when mistakes are off", () => {
+test("guess layers: neither the initiator nor what follows is checked", () => {
+  const g = new Game(entry, null);
+  const [i, j] = empties;
+  const r1 = g.guess(i, wrongFor(i));
+  const r2 = g.place(j, wrongFor(j));
+  assert.equal(r1.mistake, false);
+  assert.equal(r2.mistake, false);
+  assert.equal(g.mistakes, 0);
+  assert.equal(g.showsWrong(i), false);
+  assert.equal(g.showsWrong(j), false);
+  g.popGuess();
+  assert.equal(g.place(j, wrongFor(j)).mistake, true); // back in the own layer, checking resumes
+  assert.equal(g.mistakes, 1);
+});
+
+test("a wrong own-layer digit stays red while guessing above it", () => {
+  const g = new Game(entry, null);
+  const [i, j] = empties;
+  g.place(i, wrongFor(i));
+  g.guess(j, sol(j));
+  assert.equal(g.showsWrong(i), true);
+});
+
+test("number pad counts every placed digit, right or wrong", () => {
   const g = new Game(entry, null);
   const i = empties[0], d = wrongFor(i);
   const before = g.placedCount(d);
   g.place(i, d);
   assert.equal(g.placedCount(d), before + 1);
-  const checked = new Game(entry, null, { checkMistakes: true });
-  checked.place(i, d);
-  assert.equal(checked.placedCount(d), before);
 });
 
 test("guesses stack: each layer owns its edits, popping restores the layer below exactly", () => {
@@ -126,12 +137,11 @@ test("old apply/discard saves become one layer without an initiator", () => {
   assert.equal(m.values[a], sol(a));
 });
 
-test("undoing a guess restores even digits that locked when mistakes are shown", () => {
-  const g = new Game(entry, null, { checkMistakes: true });
+test("undoing a guess restores digits placed after it", () => {
+  const g = new Game(entry, null);
   const [i, j] = empties;
   g.guess(i, sol(i));
   g.place(j, sol(j));
-  assert.equal(g.isLocked(j), true);
   g.popGuess();
   assert.equal(g.values[j], 0);
   assert.equal(g.values[i], 0);
@@ -156,7 +166,7 @@ test("a full but wrong board is reported", () => {
   assert.equal(r.solved, false);
 });
 
-test("unit completion without checking means nine different digits", () => {
+test("a unit completes when it holds nine different digits", () => {
   const g = new Game(entry, null);
   // fill row 0 correctly
   const row0 = empties.filter((i) => i < 9);
